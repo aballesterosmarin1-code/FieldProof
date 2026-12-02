@@ -1,0 +1,78 @@
+# Role matrix
+
+Who can do what in FieldProof today (end of week 2). Access comes only from two custom claims on the Firebase ID token, `org_id` and `role`, which only the `setUserRole` callable (or the one-off bootstrap of an org's first admin) can set. See the [threat model](threat-model.md) for why the boundaries are drawn this way.
+
+Roles (wire names, identical in `fieldproof_core`, `functions/src/claims/roles.ts` and `firebase/firestore.rules`):
+
+| Role | Persona | Works in |
+|---|---|---|
+| `technician` | Luis, Mara | Mobile app |
+| `supervisor` | Priya | Web console |
+| `client_viewer` | Daniel | Web console (reports only) |
+| `admin` | Ana | Web console |
+
+A token with a missing, partial or unknown claim (for example `role: "owner"`, or `role` without `org_id`) is treated exactly like "no claims": it grants nothing.
+
+## Firestore
+
+Paths are relative to one org, `orgs/{orgId}`. "Other-org admin" is an admin whose `org_id` is a different org; the other roles of another org get the same answers. "No claims" is a signed-in account that has not been given a role yet.
+
+This table is executable: `tests/rules/role-matrix.test.ts` reads it and checks every cell against the Firestore emulator, so a rules change that is not reflected here fails `npm run test:rules`.
+
+<!-- role-matrix:firestore:start -->
+| Action | technician | supervisor | client_viewer | admin | other-org admin | no claims | signed out |
+|---|---|---|---|---|---|---|---|
+| Read own org document | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| List all orgs | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Rename org or change its timezone | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Change any other org field | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Create or delete an org | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Read and list sites | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Create or update a site | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Store coordinates on a site | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Delete a site | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Read and list assets | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Create or update an asset | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Create an asset on another org's site | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Use the serial number as QR token | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Set `lastInspectionAt` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Delete an asset | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Read or write any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+<!-- role-matrix:firestore:end -->
+
+Notes:
+
+- Client viewers get no site or asset access yet. They will read approved reports for their own client's sites only (`clientId`), which arrive with the client viewer (roadmap week 7).
+- `lastInspectionAt` is written by Cloud Functions (Admin SDK, not subject to rules) when an inspection is approved.
+- Orgs are created by functions; there is no client path to create one.
+
+## Cloud Storage
+
+Every path is closed to every client (`firebase/storage.rules`, tested in `tests/rules/storage.test.ts`). Photo upload paths open with the photo pipeline (roadmap week 6).
+
+## Callables
+
+Callables check the caller's verified token themselves; rules do not apply to them.
+
+| Callable | technician | supervisor | client_viewer | admin | other-org admin | no claims | signed out |
+|---|---|---|---|---|---|---|---|
+| `health` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `setUserRole` for a user in own org or without an org | ❌ | ❌ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
+| `setUserRole` on oneself | ❌ | ❌ | ❌ | ❌ (`failed-precondition`) | ❌ | ❌ | ❌ |
+
+`setUserRole` never takes an org from the payload: the target is always moved into the caller's org. Users of another org get the same `not-found` as unknown UIDs. Covered by `functions/test/setUserRole.test.ts` and, against the Auth emulator, `npm run test:auth`.
+
+## App navigation
+
+The apps hide areas a role cannot use. This is UX only: a modified app still gets nothing the rules above refuse. Defined in `packages/fieldproof_core/lib/src/navigation.dart` (`ConsoleArea`, `MobileArea`).
+
+| Area | technician | supervisor | client_viewer | admin |
+|---|---|---|---|---|
+| Console: Assignments | – | ✅ | – | ✅ |
+| Console: Reports | – | ✅ | ✅ | ✅ |
+| Console: Sites and assets | – | ✅ | – | ✅ |
+| Console: Checklist templates | – | – | – | ✅ |
+| Console: Users and roles | – | – | – | ✅ |
+| Mobile: My assignments, Scan asset | ✅ | – | – | – |
+
+Technicians who open the console see a message pointing them to the mobile app; other roles who open the mobile app are pointed to the console. A signed-in account without valid claims sees "Waiting for access" in both.

@@ -1,3 +1,4 @@
+import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,37 +14,141 @@ class FieldProofConsoleApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0B5CAD)),
       ),
-      home: const ConsoleHomeScreen(),
+      home: SessionGate(
+        title: 'FieldProof Console',
+        builder: (context, session) => ConsoleShell(session: session),
+      ),
     );
   }
 }
 
-/// Describes the console area each role will get. Sign-in and role-aware
-/// navigation replace this screen in a later milestone.
-class ConsoleHomeScreen extends StatelessWidget {
-  const ConsoleHomeScreen({super.key});
+/// Console layout: a navigation rail with only the areas the signed-in role
+/// can use. Hiding an area is a convenience; the security rules enforce it.
+class ConsoleShell extends StatefulWidget {
+  const ConsoleShell({super.key, required this.session});
 
-  static const _areas = {
-    Role.supervisor: 'Assign inspections, resolve conflicts, approve reports',
-    Role.admin: 'Manage checklist templates, scoring rules and users',
-    Role.clientViewer: 'Read approved reports for your own sites',
-  };
+  final ActiveSession session;
+
+  @override
+  State<ConsoleShell> createState() => _ConsoleShellState();
+}
+
+class _ConsoleShellState extends State<ConsoleShell> {
+  int _selected = 0;
+
+  @override
+  void didUpdateWidget(ConsoleShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A refreshed token can change the role; never keep an index that points
+    // past the new, possibly shorter, list.
+    if (oldWidget.session.role != widget.session.role) _selected = 0;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final roles = Role.values.where((r) => r.usesConsole);
+    final session = widget.session;
+    final areas = ConsoleArea.visibleTo(session.role);
+    final appBar = AppBar(
+      title: const Text('FieldProof Console'),
+      actions: [SessionMenuButton(session: session)],
+    );
+
+    if (areas.isEmpty) {
+      return Scaffold(
+        appBar: appBar,
+        body: const _Message(
+          title: 'No console area for your role',
+          body:
+              'Technicians work in the FieldProof mobile app. Ask an admin if '
+              'you need console access.',
+        ),
+      );
+    }
+
+    final area = areas[_selected.clamp(0, areas.length - 1)];
+    final content = ConsoleAreaPage(area: area, session: session);
+
+    // A rail needs at least two destinations; one area is shown on its own.
+    if (areas.length == 1) {
+      return Scaffold(appBar: appBar, body: content);
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('FieldProof Console')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
+      appBar: appBar,
+      body: Row(
         children: [
-          for (final role in roles)
-            Card(
-              child: ListTile(
-                title: Text(role.label),
-                subtitle: Text(_areas[role]!),
-              ),
-            ),
+          NavigationRail(
+            selectedIndex: areas.indexOf(area),
+            labelType: NavigationRailLabelType.all,
+            onDestinationSelected: (i) => setState(() => _selected = i),
+            destinations: [
+              for (final a in areas)
+                NavigationRailDestination(
+                  icon: Icon(_icons[a]),
+                  label: Text(a.label),
+                ),
+            ],
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: content),
+        ],
+      ),
+    );
+  }
+
+  static const _icons = {
+    ConsoleArea.assignments: Icons.assignment_ind_outlined,
+    ConsoleArea.reports: Icons.fact_check_outlined,
+    ConsoleArea.sites: Icons.place_outlined,
+    ConsoleArea.templates: Icons.checklist_outlined,
+    ConsoleArea.users: Icons.group_outlined,
+  };
+}
+
+/// Content of one console area. The areas are filled in by later milestones;
+/// until then each page states what it will hold.
+class ConsoleAreaPage extends StatelessWidget {
+  const ConsoleAreaPage({super.key, required this.area, required this.session});
+
+  final ConsoleArea area;
+  final ActiveSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text(area.label, style: textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Text(
+          'Signed in to ${session.orgId} as ${session.role.label}',
+          style: textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        Text(area.description, style: textTheme.bodyLarge),
+      ],
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(body, style: textTheme.bodyLarge),
         ],
       ),
     );

@@ -6,12 +6,13 @@ import { claims, startRulesEnv } from "./env.js";
 
 let env: RulesTestEnvironment;
 
-// Paths the app will use later; until each gets its own rule, all are closed.
+// Paths without a rule yet (orgs, sites and assets are covered in
+// org-access.test.ts). Until each gets its own rule, all are closed.
 const paths = [
-  "orgs/acme",
-  "orgs/acme/sites/site-1",
   "orgs/acme/inspections/insp-1",
   "orgs/acme/inspections/insp-1/events/01JF0000000000000000000000",
+  "orgs/acme/templates/tpl-1",
+  "orgs/acme/audit/evt-1",
   "users/tech-1",
   "anything/else",
 ];
@@ -46,7 +47,7 @@ const callers = [
 describe("Firestore rules deny by default", () => {
   it("lets the seed bypass rules, so denials below come from the rules", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      const snapshot = await getDoc(doc(ctx.firestore(), "orgs/acme"));
+      const snapshot = await getDoc(doc(ctx.firestore(), "orgs/acme/inspections/insp-1"));
       expect(snapshot.data()).toEqual({ seeded: true });
     });
   });

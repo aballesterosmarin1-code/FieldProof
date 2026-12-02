@@ -73,6 +73,7 @@ fieldproof/
 ├── apps/mobile/               # Flutter app: runner, sync, camera
 ├── apps/console/              # Flutter web: supervisor, admin, client viewer
 ├── packages/fieldproof_core/  # pure Dart models, preview scoring, event folding
+├── packages/fieldproof_auth/  # sign-in, Riverpod session state, role claims
 ├── packages/fieldproof_ui/    # shared widgets and theme
 ├── functions/                 # Cloud Functions (TypeScript)
 ├── firebase/                  # security rules, indexes, emulator config
@@ -94,7 +95,7 @@ fieldproof/
 | Week | Focus | Status |
 |---|---|---|
 | Week 1 | **Product definition & Flutter/Firebase bootstrap** — Add charter, ADR 0001 and Dart workspace, configure Firebase emulators, functions and deny-by-default rules | ✅ Done |
-| Week 2 | **Authentication, orgs & roles** — Add sign-in with Riverpod session state and role claims, add org and role security rules with role-aware navigation | Planned |
+| Week 2 | **Authentication, orgs & roles** — Add sign-in with Riverpod session state and role claims, add org and role security rules with role-aware navigation | ✅ Done |
 | Week 3 | **Templates, scoring & online runner** — Add versioned checklist templates with Dart and TypeScript scoring, add template editor and publishing, add assignments, QR lookup and checklist runner, add idempotent event folding | Planned |
 | Week 4 | **Offline-first sync** — Add offline sync protocol with idempotent event writes, add local pending queue and sync status screen | Planned |
 | Week 5 | **Conflict detection & resolution** — Detect and record answer conflicts, add conflict resolution callable and resolver | Planned |
@@ -121,7 +122,7 @@ npm run test:rules         # deny-by-default Firestore and Storage rules tests
 npm --prefix functions run check   # functions typecheck, unit tests and build
 ```
 
-Demo accounts for the Auth emulator: `npm run demo:users` while the emulators run. Full setup, emulator ports, demo accounts and CI jobs: [docs/setup.md](docs/setup.md).
+Demo accounts and synthetic data: `npm run demo:users` and `npm run seed` while the emulators run. Full setup, emulator ports, demo accounts and CI jobs: [docs/setup.md](docs/setup.md).
 
 Run the apps:
 
@@ -130,4 +131,4 @@ cd apps/console && flutter run -d chrome   # web console
 cd apps/mobile && flutter run              # technician app on a device or emulator
 ```
 
-Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md).
+Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md).

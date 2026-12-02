@@ -26,10 +26,18 @@ export function startRulesEnv(): Promise<RulesTestEnvironment> {
   });
 }
 
-/** Custom claims for a signed-in user, shaped like the future role claims. */
+/** Custom claims as `setUserRole` issues them, for users in the `acme` org. */
 export const claims = {
   technician: { org_id: "acme", role: "technician" },
   supervisor: { org_id: "acme", role: "supervisor" },
   clientViewer: { org_id: "acme", role: "client_viewer" },
   admin: { org_id: "acme", role: "admin" },
+} as const;
+
+/** The same roles in a second org, for cross-org tests. */
+export const otherOrgClaims = {
+  technician: { org_id: "globex", role: "technician" },
+  supervisor: { org_id: "globex", role: "supervisor" },
+  clientViewer: { org_id: "globex", role: "client_viewer" },
+  admin: { org_id: "globex", role: "admin" },
 } as const;

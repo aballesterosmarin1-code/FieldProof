@@ -1,0 +1,212 @@
+// Checks every cell of the Firestore table in docs/security/role-matrix.md
+// against the rules running in the emulator. The document is the source:
+// adding, removing or changing a row or column there without changing the
+// rules (or this file's action list) fails the suite.
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { assertFails, assertSucceeds, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  type Firestore,
+} from "firebase/firestore";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { buildSeed } from "../../fixtures/seed/synthetic-orgs.mjs";
+import { claims, otherOrgClaims, startRulesEnv } from "./env.js";
+
+const MATRIX_DOC = resolve(import.meta.dirname, "../../docs/security/role-matrix.md");
+
+const COLUMNS = [
+  "technician",
+  "supervisor",
+  "client_viewer",
+  "admin",
+  "other-org admin",
+  "no claims",
+  "signed out",
+] as const;
+type Column = (typeof COLUMNS)[number];
+
+interface MatrixRow {
+  action: string;
+  cells: Record<Column, boolean>;
+}
+
+/** Parses the table between the `role-matrix:firestore` markers. */
+function readMatrix(): MatrixRow[] {
+  const text = readFileSync(MATRIX_DOC, "utf8");
+  const start = text.indexOf("<!-- role-matrix:firestore:start -->");
+  const end = text.indexOf("<!-- role-matrix:firestore:end -->");
+  if (start < 0 || end < start) throw new Error("role-matrix:firestore markers not found");
+  const lines = text
+    .slice(start, end)
+    .split("\n")
+    .filter((line) => line.startsWith("|"));
+  const split = (line: string) =>
+    line
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  const [header, separator, ...rows] = lines;
+  expect(split(header!)).toEqual(["Action", ...COLUMNS]);
+  expect(separator).toMatch(/^\|(---\|)+$/);
+  return rows.map((line) => {
+    const [action, ...marks] = split(line);
+    if (marks.length !== COLUMNS.length) throw new Error(`Wrong number of cells in row "${action}"`);
+    const cells = {} as Record<Column, boolean>;
+    COLUMNS.forEach((column, i) => {
+      if (marks[i] !== "✅" && marks[i] !== "❌") throw new Error(`Cell "${marks[i]}" in "${action}" is not ✅ or ❌`);
+      cells[column] = marks[i] === "✅";
+    });
+    return { action: action!, cells };
+  });
+}
+
+// Base data: each org with its first seeded site and asset.
+const seed = buildSeed();
+const firstOf = (docs: typeof seed.sites, org: string) => docs.find((d) => d.path.startsWith(`orgs/${org}/`))!;
+const ACME = "orgs/acme";
+const acmeSite = firstOf(seed.sites, "acme");
+const acmeAsset = firstOf(seed.assets, "acme");
+const globexSite = firstOf(seed.sites, "globex");
+const globexAsset = firstOf(seed.assets, "globex");
+const baseDocs = [...seed.orgs, acmeSite, acmeAsset, globexSite, globexAsset];
+
+const siteId = (path: string) => path.split("/").pop()!;
+const ACME_SITE_ID = siteId(acmeSite.path);
+const GLOBEX_SITE_ID = siteId(globexSite.path);
+
+const NEW_QR = "Hk2mP9qL4wR7tY1cV8bN3xZ6";
+const newSite = { name: "Harbor Building D", areaLabel: "Port district", clientId: "harbor-properties" };
+const newAsset = { siteId: ACME_SITE_ID, type: "fire_door", serial: "FD-AC55555", qrToken: NEW_QR };
+
+type Operation = (db: Firestore) => Promise<unknown>;
+
+/** Every action of the table, as the client calls that perform it. */
+const ACTIONS: Record<string, Operation[]> = {
+  "Read own org document": [(db) => getDoc(doc(db, ACME))],
+  "List all orgs": [(db) => getDocs(collection(db, "orgs"))],
+  "Rename org or change its timezone": [
+    (db) => updateDoc(doc(db, ACME), { name: "Acme FM", timezone: "Atlantic/Canary" }),
+  ],
+  "Change any other org field": [(db) => updateDoc(doc(db, ACME), { plan: "enterprise" })],
+  "Create or delete an org": [
+    (db) => setDoc(doc(db, "orgs/initech"), { name: "Initech", timezone: "UTC" }),
+    (db) => deleteDoc(doc(db, ACME)),
+  ],
+  "Read and list sites": [
+    (db) => getDoc(doc(db, acmeSite.path)),
+    (db) => getDocs(collection(db, `${ACME}/sites`)),
+  ],
+  "Create or update a site": [
+    (db) => setDoc(doc(db, `${ACME}/sites/harbor-building-d`), newSite),
+    (db) => updateDoc(doc(db, acmeSite.path), { areaLabel: "Quay 4" }),
+  ],
+  "Store coordinates on a site": [
+    (db) => setDoc(doc(db, `${ACME}/sites/harbor-building-d`), { ...newSite, lat: 36.53, lng: -6.29 }),
+    (db) => updateDoc(doc(db, acmeSite.path), { location: "36.53,-6.29" }),
+  ],
+  "Delete a site": [(db) => deleteDoc(doc(db, acmeSite.path))],
+  "Read and list assets": [
+    (db) => getDoc(doc(db, acmeAsset.path)),
+    (db) => getDocs(collection(db, `${ACME}/assets`)),
+  ],
+  "Create or update an asset": [
+    (db) => setDoc(doc(db, `${ACME}/assets/acme-asset-new`), newAsset),
+    (db) => updateDoc(doc(db, acmeAsset.path), { type: "hvac_unit" }),
+  ],
+  "Create an asset on another org's site": [
+    (db) => setDoc(doc(db, `${ACME}/assets/acme-asset-new`), { ...newAsset, siteId: GLOBEX_SITE_ID }),
+  ],
+  "Use the serial number as QR token": [
+    (db) => setDoc(doc(db, `${ACME}/assets/acme-asset-new`), { ...newAsset, serial: NEW_QR }),
+  ],
+  "Set `lastInspectionAt`": [
+    (db) => setDoc(doc(db, `${ACME}/assets/acme-asset-new`), { ...newAsset, lastInspectionAt: Timestamp.now() }),
+    (db) => updateDoc(doc(db, acmeAsset.path), { lastInspectionAt: Timestamp.now() }),
+  ],
+  "Delete an asset": [(db) => deleteDoc(doc(db, acmeAsset.path))],
+  "Read or write any other path": [
+    (db) => getDoc(doc(db, "users/u1")),
+    (db) => getDoc(doc(db, `${ACME}/inspections/i1`)),
+    (db) => setDoc(doc(db, `${ACME}/templates/t1`), { name: "Quarterly extinguisher check" }),
+    (db) => getDoc(doc(db, `${ACME}/members/u1`)),
+  ],
+};
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await startRulesEnv();
+});
+
+afterAll(async () => {
+  await env.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const { path, data } of baseDocs) {
+      const stored: Record<string, unknown> = { ...data };
+      if (typeof stored["lastInspectionAt"] === "string") {
+        stored["lastInspectionAt"] = Timestamp.fromDate(new Date(stored["lastInspectionAt"] as string));
+      }
+      await setDoc(doc(ctx.firestore(), path), stored);
+    }
+  });
+});
+
+function clientFor(column: Column): Firestore {
+  switch (column) {
+    case "technician":
+      return env.authenticatedContext("u-technician", claims.technician).firestore();
+    case "supervisor":
+      return env.authenticatedContext("u-supervisor", claims.supervisor).firestore();
+    case "client_viewer":
+      return env.authenticatedContext("u-client", claims.clientViewer).firestore();
+    case "admin":
+      return env.authenticatedContext("u-admin", claims.admin).firestore();
+    case "other-org admin":
+      return env.authenticatedContext("u-globex-admin", otherOrgClaims.admin).firestore();
+    case "no claims":
+      return env.authenticatedContext("u-new", {}).firestore();
+    case "signed out":
+      return env.unauthenticatedContext().firestore();
+  }
+}
+
+const matrix = readMatrix();
+
+describe("role matrix document", () => {
+  it("lists exactly the actions this suite knows how to perform", () => {
+    expect(matrix.map((row) => row.action).sort()).toEqual(Object.keys(ACTIONS).sort());
+  });
+
+  it("refuses everything to accounts without claims and to signed-out users", () => {
+    for (const row of matrix) {
+      expect(row.cells["no claims"], row.action).toBe(false);
+      expect(row.cells["signed out"], row.action).toBe(false);
+    }
+  });
+});
+
+describe.each(matrix)("$action", ({ action, cells }) => {
+  it.each(COLUMNS.map((column) => [column, cells[column]] as const))("%s: allowed = %s", async (column, allowed) => {
+    const operations = ACTIONS[action];
+    if (operations === undefined) throw new Error(`No operations for "${action}"`);
+    const db = clientFor(column);
+    for (const operation of operations) {
+      await (allowed ? assertSucceeds(operation(db)) : assertFails(operation(db)));
+    }
+  });
+});

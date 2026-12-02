@@ -6,5 +6,7 @@ library;
 
 export 'src/event_type.dart';
 export 'src/inspection_status.dart';
+export 'src/navigation.dart';
 export 'src/role.dart';
+export 'src/session.dart';
 export 'src/wire_enum.dart';

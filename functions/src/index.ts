@@ -1,6 +1,8 @@
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 
+import { adminClaimsStore } from "./claims/adminStore.js";
+import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
 import { buildHealth } from "./health.js";
 
 // Every function runs in one EU region and is capped so a bug or abuse cannot
@@ -9,3 +11,12 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 
 /** Liveness check for clients and CI. Callable with or without signing in. */
 export const health = onCall((request) => buildHealth(request));
+
+// Created on first use so loading the module (tests, deploy analysis) never
+// initializes the Admin SDK.
+let claimsStore: UserClaimsStore | undefined;
+
+/** Admin-only: sets a user's `org_id` and `role` custom claims. */
+export const setUserRole = onCall((request) =>
+  setUserRoleHandler(request, (claimsStore ??= adminClaimsStore())),
+);

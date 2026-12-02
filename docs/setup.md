@@ -21,7 +21,8 @@ npm install                         # Firebase CLI and rules test tooling
 npm --prefix functions install      # Cloud Functions dependencies
 dart run melos run check            # Dart: format check, analyze, tests
 npm --prefix functions run check    # Functions: typecheck, tests, build
-npm run test:rules                  # Firestore and Storage rules tests
+npm run test:rules                  # Firestore and Storage rules tests, incl. the role matrix
+npm run test:auth                   # setUserRole against the Auth emulator
 ```
 
 ## Emulator workflow
@@ -54,6 +55,20 @@ Notes:
     http://127.0.0.1:5001/demo-fieldproof/europe-west1/health
   ```
 
+## Running the apps
+
+Both apps sign in against the Auth emulator (project `demo-fieldproof`); there is no real Firebase project yet. Start the emulators and create the demo accounts first, then:
+
+```bash
+cd apps/console && flutter run -d chrome                  # web console
+cd apps/mobile && flutter run                             # mobile app, iOS simulator or desktop
+cd apps/mobile && flutter run --dart-define=FIREBASE_EMULATOR_HOST=10.0.2.2   # Android emulator
+```
+
+`FIREBASE_EMULATOR_HOST` defaults to `127.0.0.1`; the Android emulator reaches the host machine at `10.0.2.2`.
+
+After sign-in the apps read `org_id` and `role` from the ID token's custom claims. A signed-in account without valid claims sees a "Waiting for access" screen with a **Check again** button, which forces a token refresh so a newly assigned role applies at once. These checks only decide what the apps show; security rules and callables check the same claims on the server.
+
 ## Demo accounts
 
 With the emulators running, create the synthetic demo accounts in the Auth emulator:
@@ -62,17 +77,57 @@ With the emulators running, create the synthetic demo accounts in the Auth emula
 npm run demo:users
 ```
 
-The script only talks to an emulator on a loopback address and can be run repeatedly; existing accounts are left unchanged. All accounts use the password `fieldproof-demo` and belong to the fictional demo org `acme` (see [personas](personas.md)).
+The script only talks to an emulator on a loopback address and can be run repeatedly; existing accounts keep their password and get their claims reset to the persona's role. All accounts use the password `fieldproof-demo`. Five are the fictional people from the [personas](personas.md) in the demo org `acme`; two more belong to a second org, `globex`, to show that orgs are isolated.
 
-| Email | Persona | Intended role |
-|---|---|---|
-| `luis.technician@acme-demo.example` | Luis | technician |
-| `mara.technician@acme-demo.example` | Mara | technician |
-| `priya.supervisor@acme-demo.example` | Priya | supervisor |
-| `daniel.client@acme-demo.example` | Daniel | client viewer |
-| `ana.admin@acme-demo.example` | Ana | admin |
+| Email | Persona | Org | Role claim |
+|---|---|---|---|
+| `luis.technician@acme-demo.example` | Luis | acme | technician |
+| `mara.technician@acme-demo.example` | Mara | acme | technician |
+| `priya.supervisor@acme-demo.example` | Priya | acme | supervisor |
+| `daniel.client@acme-demo.example` | Daniel | acme | client viewer |
+| `ana.admin@acme-demo.example` | Ana | acme | admin |
+| `omar.admin@globex-demo.example` | Omar | globex | admin |
+| `sofia.technician@globex-demo.example` | Sofia | globex | technician |
 
-Role claims are not assigned yet: until the `setUserRole` callable lands (week 2), these accounts can sign in but the deny-by-default rules give them no access. The `.example` domain is reserved, so these addresses can never reach a real inbox.
+Each account gets the custom claims `{"org_id": "<org>", "role": "<role>"}`. The script sets them through the emulator's admin endpoint, which stands in for the one-off Admin SDK bootstrap of a real project's first admin. The `.example` domain is reserved, so these addresses can never reach a real inbox.
+
+## Synthetic seed data
+
+With the emulators running, load the synthetic orgs, sites and assets into the Firestore emulator:
+
+```bash
+npm run seed
+```
+
+| Org | Name | Timezone | Sites | Assets |
+|---|---|---|---|---|
+| `acme` | Acme Facility Services | Europe/Madrid | Harbor Building A, B and C (client `harbor-properties`), Riverside Clinic (client `riverside-health`) | 200 |
+| `globex` | Globex Building Care | America/Bogota | North Depot, Data Hall 2 | 100 |
+
+Assets are fire extinguishers, emergency lights, fire doors and HVAC units, spread over their org's sites, each with a serial number and a random-looking QR token. About five in six have a `lastInspectionAt` between June and November 2026; the rest have never been inspected.
+
+The data comes from `fixtures/seed/synthetic-orgs.mjs` and is deterministic: values that look random are derived from SHA-256 of fixed labels, so every run and every machine gets the same documents. The script writes them with fixed IDs, reads them back and prints a digest of the stored data, so running it twice changes nothing and prints the same digest. Documents the seed did not create are left alone and counted. Like the demo accounts script, it refuses any host that is not a loopback address. `tests/rules/seed.test.ts` checks that an admin could have created every seeded site and asset through the security rules.
+
+Sign in as a demo account after seeding to see the data its role allows: technicians, supervisors and admins of `acme` see Acme's 4 sites and 200 assets, Globex accounts see only Globex's, and the client viewer sees no sites or assets yet. The full list is in the [role matrix](security/role-matrix.md).
+
+## Roles and the `setUserRole` callable
+
+Roles are custom claims, set only by the `setUserRole` callable (`functions/src/claims/`):
+
+- The caller must be signed in with `role: "admin"` and a valid `org_id` in their ID token.
+- The payload is exactly `{ "uid": "...", "role": "technician" | "supervisor" | "client_viewer" | "admin" }`. Any other field, including an `orgId`, is rejected: the org always comes from the caller's token.
+- The target must have no org yet or already belong to the caller's org. Users of another org get the same `not-found` as unknown UIDs.
+- Admins cannot change their own role, so an org cannot lock itself out by accident.
+- Other custom claims on the user are kept; nothing is written if the org and role are already the same (`changed: false`).
+
+The new claims reach the user's ID token at its next refresh (at most an hour), or immediately when the app forces a refresh. With the emulators running, an admin's ID token can be used directly:
+
+```bash
+curl -s -X POST -H 'content-type: application/json' \
+  -H "authorization: Bearer $ADMIN_ID_TOKEN" \
+  -d '{"data":{"uid":"<target uid>","role":"supervisor"}}' \
+  http://127.0.0.1:5001/demo-fieldproof/europe-west1/setUserRole
+```
 
 ## Continuous integration
 
@@ -82,6 +137,6 @@ Role claims are not assigned yet: until the `setUserRole` callable lands (week 2
 |---|---|
 | Flutter analyze and tests | `flutter pub get --enforce-lockfile`, `dart run melos run check`, web console build |
 | Cloud Functions | `npm ci`, `npm run check` (typecheck, Vitest, build) |
-| Security rules | `npm ci`, `npm run test:rules` on the Firestore and Storage emulators, demo accounts script run twice on the Auth emulator |
+| Security rules | `npm ci`, `npm run test:rules` on the Firestore and Storage emulators (including the [role matrix](security/role-matrix.md) check), demo accounts script run twice on the Auth emulator, synthetic seed run twice on the Firestore emulator (`npm run smoke:seed`), `npm run test:auth` (`setUserRole` writing real claims on the Auth emulator) |
 
 CI needs no secrets and no Firebase project.
