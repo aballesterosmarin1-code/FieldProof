@@ -1,3 +1,4 @@
+import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +12,11 @@ class FieldProofMobileApp extends StatelessWidget {
       title: 'FieldProof',
       debugShowCheckedModeBanner: false,
       theme: _outdoorTheme(),
-      home: const AssignmentsPlaceholderScreen(),
+      home: SessionGate(
+        title: 'FieldProof',
+        builder: (context, session) =>
+            AssignmentsPlaceholderScreen(session: session),
+      ),
     );
   }
 }
@@ -30,16 +35,21 @@ ThemeData _outdoorTheme() {
   );
 }
 
-/// First screen a technician sees. Assignments arrive with sign-in in a later
-/// milestone; until then the screen states what it will show.
+/// First screen after sign-in. Assignments arrive in a later milestone; until
+/// then the screen states what it will show.
 class AssignmentsPlaceholderScreen extends StatelessWidget {
-  const AssignmentsPlaceholderScreen({super.key});
+  const AssignmentsPlaceholderScreen({super.key, required this.session});
+
+  final ActiveSession session;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('FieldProof')),
+      appBar: AppBar(
+        title: const Text('FieldProof'),
+        actions: [SessionMenuButton(session: session)],
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -49,9 +59,13 @@ class AssignmentsPlaceholderScreen extends StatelessWidget {
               Text('My assignments', style: textTheme.headlineSmall),
               const SizedBox(height: 12),
               Text(
-                'Inspections assigned to you as a '
-                '${Role.technician.label.toLowerCase()} will appear here, '
-                'including when you are offline.',
+                session.role == Role.technician
+                    ? 'Inspections assigned to you as a '
+                          '${Role.technician.label.toLowerCase()} will appear '
+                          'here, including when you are offline.'
+                    : 'You are signed in as ${session.role.label.toLowerCase()}'
+                          '. Inspections are assigned to technicians; use the '
+                          'FieldProof console for your work.',
                 style: textTheme.bodyLarge,
               ),
             ],

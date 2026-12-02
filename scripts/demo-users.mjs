@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// Creates the synthetic demo accounts in the Firebase Auth emulator.
+// Creates the synthetic demo accounts in the Firebase Auth emulator and gives
+// each one its `org_id` and `role` custom claims.
 //
-// Safe to run repeatedly: existing accounts are reported and left unchanged.
-// It only ever talks to an emulator on a loopback address, never to a real
-// Firebase project. Role claims are not set here yet; they come from the
-// `setUserRole` callable in week 2.
+// Safe to run repeatedly: existing accounts keep their password and only get
+// their claims reset to the persona's role. It only ever talks to an emulator
+// on a loopback address, never to a real Firebase project. In a real project
+// the first admin is bootstrapped once with the Admin SDK and every later
+// change goes through the `setUserRole` callable; here the script uses the
+// emulator's admin endpoint (`Bearer owner`) to play that bootstrap role.
 //
 // Usage: npm run demo:users   (with the emulators running)
 
@@ -12,6 +15,12 @@ const DEFAULT_HOST = "127.0.0.1:9099";
 
 /** Shared password for every demo account. Emulator only. */
 const DEMO_PASSWORD = "fieldproof-demo";
+
+/** Project ID of the Emulator Suite; `demo-` projects never reach real Firebase. */
+const PROJECT_ID = process.env.GCLOUD_PROJECT || "demo-fieldproof";
+
+/** Demo org every persona belongs to. */
+const DEMO_ORG = "acme";
 
 /** Fictional people from docs/personas.md, all in the demo org `acme`. */
 const DEMO_USERS = [
@@ -32,6 +41,31 @@ function emulatorBaseUrl(host = process.env.FIREBASE_AUTH_EMULATOR_HOST || DEFAU
   return `${url.origin}/identitytoolkit.googleapis.com/v1`;
 }
 
+/** Calls an emulator admin endpoint; the emulator accepts `Bearer owner`. */
+async function adminPost(baseUrl, path, body) {
+  const response = await fetch(`${baseUrl}/projects/${PROJECT_ID}/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer owner" },
+    body: JSON.stringify(body),
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(`${path} failed: ${response.status} ${json?.error?.message ?? ""}`.trim());
+  }
+  return json;
+}
+
+/** Sets the persona's org and role claims, replacing any previous claims. */
+async function assignClaims(baseUrl, user) {
+  const lookup = await adminPost(baseUrl, "accounts:lookup", { email: [user.email] });
+  const localId = lookup.users?.[0]?.localId;
+  if (!localId) throw new Error(`Account ${user.email} not found after sign-up.`);
+  await adminPost(baseUrl, "accounts:update", {
+    localId,
+    customAttributes: JSON.stringify({ org_id: DEMO_ORG, role: user.role }),
+  });
+}
+
 async function signUp(baseUrl, user) {
   const response = await fetch(`${baseUrl}/accounts:signUp?key=demo-api-key`, {
     method: "POST",
@@ -50,13 +84,14 @@ async function main() {
     let outcome;
     try {
       outcome = await signUp(baseUrl, user);
+      await assignClaims(baseUrl, user);
     } catch (error) {
       if (error?.cause?.code === "ECONNREFUSED") {
         throw new Error("Auth emulator is not running. Start it with `npm run emulators` first.");
       }
       throw error;
     }
-    console.log(`${outcome.padEnd(7)} ${user.email} (${user.role})`);
+    console.log(`${outcome.padEnd(7)} ${user.email} (${DEMO_ORG}/${user.role})`);
   }
 }
 

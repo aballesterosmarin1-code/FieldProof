@@ -79,3 +79,7 @@ jobs:
         run: npm run test:rules
       - name: Demo accounts script (Auth emulator, run twice)
         run: npm run smoke:demo-users
+      - name: setUserRole against the Auth emulator
+        run: |
+          npm --prefix functions ci
+          npm run test:auth

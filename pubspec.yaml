@@ -9,6 +9,7 @@ workspace:
   - apps/mobile
   - apps/console
   - packages/fieldproof_core
+  - packages/fieldproof_auth
 
 dev_dependencies:
   melos: ^8.10.1

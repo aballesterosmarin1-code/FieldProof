@@ -73,6 +73,7 @@ fieldproof/
 ├── apps/mobile/               # Flutter app: runner, sync, camera
 ├── apps/console/              # Flutter web: supervisor, admin, client viewer
 ├── packages/fieldproof_core/  # pure Dart models, preview scoring, event folding
+├── packages/fieldproof_auth/  # sign-in, Riverpod session state, role claims
 ├── packages/fieldproof_ui/    # shared widgets and theme
 ├── functions/                 # Cloud Functions (TypeScript)
 ├── firebase/                  # security rules, indexes, emulator config
