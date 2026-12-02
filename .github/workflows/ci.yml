@@ -79,6 +79,8 @@ jobs:
         run: npm run test:rules
       - name: Demo accounts script (Auth emulator, run twice)
         run: npm run smoke:demo-users
+      - name: Synthetic seed (Firestore emulator, run twice)
+        run: npm run smoke:seed
       - name: setUserRole against the Auth emulator
         run: |
           npm --prefix functions ci
