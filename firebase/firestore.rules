@@ -3,8 +3,118 @@ rules_version = '2';
 // Deny by default. Every collection gets an explicit, tested rule when it is
 // added; anything not matched below stays closed to clients. Cloud Functions
 // use the Admin SDK, which is not subject to these rules.
+//
+// Access comes only from the `org_id` and `role` custom claims that the
+// `setUserRole` function issues. Clients cannot write claims, and nothing in
+// a document a client can write is ever trusted for authorization.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // --- Claims -------------------------------------------------------------
+
+    // Role wire names; keep in sync with `Role` in fieldproof_core and
+    // `ROLES` in functions/src/claims/roles.ts.
+    function roles() {
+      return ['technician', 'supervisor', 'client_viewer', 'admin'];
+    }
+
+    // Signed in with a valid FieldProof role in exactly this org. A token
+    // with a missing, partial or unknown claim never matches.
+    function inOrg(orgId) {
+      return request.auth != null
+        && request.auth.token.get('org_id', null) == orgId
+        && request.auth.token.get('role', null) in roles();
+    }
+
+    function hasRole(orgId, allowed) {
+      return inOrg(orgId) && request.auth.token.role in allowed;
+    }
+
+    // Field staff see the org's sites and assets. Client viewers are scoped
+    // to their own client's approved reports, which come in a later
+    // milestone, so they get no site or asset access yet.
+    function isStaff(orgId) {
+      return hasRole(orgId, ['technician', 'supervisor', 'admin']);
+    }
+
+    function isAdmin(orgId) {
+      return hasRole(orgId, ['admin']);
+    }
+
+    // --- Field validation ---------------------------------------------------
+
+    function isText(value, maxLength) {
+      return value is string && value.size() >= 1 && value.size() <= maxLength;
+    }
+
+    function optionalText(data, key, maxLength) {
+      return !(key in data) || isText(data[key], maxLength);
+    }
+
+    // Only the listed keys changed in this update.
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // --- Orgs ---------------------------------------------------------------
+
+    match /orgs/{orgId} {
+      // Members read their own org. Listing orgs would reveal other tenants.
+      allow get: if inOrg(orgId);
+
+      // Orgs are created by functions; admins may rename the org or change
+      // its timezone (an IANA name such as "Europe/Madrid").
+      allow update: if isAdmin(orgId)
+        && onlyChanges(['name', 'timezone'])
+        && isText(request.resource.data.name, 120)
+        && isText(request.resource.data.timezone, 64)
+        && request.resource.data.timezone.matches('^(UTC|[A-Za-z_]+(/[A-Za-z0-9_+-]+)+)$');
+
+      // --- Sites -------------------------------------------------------------
+
+      // A site never stores precise coordinates: only the keys below exist.
+      function validSite(data) {
+        return data.keys().hasOnly(['name', 'areaLabel', 'clientId'])
+          && isText(data.get('name', null), 120)
+          && optionalText(data, 'areaLabel', 120)
+          && optionalText(data, 'clientId', 64);
+      }
+
+      match /sites/{siteId} {
+        allow read: if isStaff(orgId);
+        allow create, update: if isAdmin(orgId) && validSite(request.resource.data);
+        allow delete: if isAdmin(orgId);
+      }
+
+      // --- Assets ------------------------------------------------------------
+
+      // `qrToken` is printed on the asset label and resolved by a scan. It is
+      // random and never the serial number, so a label cannot be forged from
+      // a serial plate. `lastInspectionAt` is written by functions only.
+      function validAsset(data) {
+        return data.keys().hasOnly(['siteId', 'type', 'serial', 'qrToken', 'lastInspectionAt'])
+          && isText(data.get('siteId', null), 128)
+          && exists(/databases/$(database)/documents/orgs/$(orgId)/sites/$(data.siteId))
+          && isText(data.get('type', null), 64)
+          && isText(data.get('serial', null), 64)
+          && data.get('qrToken', null) is string
+          && data.qrToken.matches('^[A-Za-z0-9_-]{22,64}$')
+          && data.qrToken != data.serial;
+      }
+
+      match /assets/{assetId} {
+        allow read: if isStaff(orgId);
+        allow create: if isAdmin(orgId)
+          && validAsset(request.resource.data)
+          && !('lastInspectionAt' in request.resource.data);
+        allow update: if isAdmin(orgId)
+          && validAsset(request.resource.data)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastInspectionAt']);
+        allow delete: if isAdmin(orgId);
+      }
+    }
+
+    // Everything else, including any path added later without a rule.
     match /{document=**} {
       allow read, write: if false;
     }

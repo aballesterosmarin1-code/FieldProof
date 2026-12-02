@@ -14,8 +14,7 @@ class FieldProofMobileApp extends StatelessWidget {
       theme: _outdoorTheme(),
       home: SessionGate(
         title: 'FieldProof',
-        builder: (context, session) =>
-            AssignmentsPlaceholderScreen(session: session),
+        builder: (context, session) => MobileShell(session: session),
       ),
     );
   }
@@ -35,42 +34,82 @@ ThemeData _outdoorTheme() {
   );
 }
 
-/// First screen after sign-in. Assignments arrive in a later milestone; until
-/// then the screen states what it will show.
-class AssignmentsPlaceholderScreen extends StatelessWidget {
-  const AssignmentsPlaceholderScreen({super.key, required this.session});
+/// First screen after sign-i/// Mobile layout after sign-in: a bottom navigation bar with the areas the
+/// role can use. Only technicians work in the mobile app; other roles are
+/// pointed to the console. The security rules enforce access either way.
+class MobileShell extends StatefulWidget {
+  const MobileShell({super.key, required this.session});
 
   final ActiveSession session;
 
   @override
+  State<MobileShell> createState() => _MobileShellState();
+}
+
+class _MobileShellState extends State<MobileShell> {
+  int _selected = 0;
+
+  @override
+  void didUpdateWidget(MobileShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.role != widget.session.role) _selected = 0;
+  }
+
+  static const _icons = {
+    MobileArea.assignments: Icons.assignment_outlined,
+    MobileArea.scan: Icons.qr_code_scanner,
+  };
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
+    final areas = MobileArea.visibleTo(session.role);
     final textTheme = Theme.of(context).textTheme;
+    final appBar = AppBar(
+      title: const Text('FieldProof'),
+      actions: [SessionMenuButton(session: session)],
+    );
+
+    if (areas.isEmpty) {
+      return Scaffold(
+        appBar: appBar,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'You are signed in as ${session.role.label.toLowerCase()}. '
+              'Inspections are assigned to technicians; use the FieldProof '
+              'console for your work.',
+              style: textTheme.bodyLarge,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final area = areas[_selected.clamp(0, areas.length - 1)];
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('FieldProof'),
-        actions: [SessionMenuButton(session: session)],
-      ),
+      appBar: appBar,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('My assignments', style: textTheme.headlineSmall),
+              Text(area.label, style: textTheme.headlineSmall),
               const SizedBox(height: 12),
-              Text(
-                session.role == Role.technician
-                    ? 'Inspections assigned to you as a '
-                          '${Role.technician.label.toLowerCase()} will appear '
-                          'here, including when you are offline.'
-                    : 'You are signed in as ${session.role.label.toLowerCase()}'
-                          '. Inspections are assigned to technicians; use the '
-                          'FieldProof console for your work.',
-                style: textTheme.bodyLarge,
-              ),
+              Text(area.description, style: textTheme.bodyLarge),
             ],
           ),
         ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: areas.indexOf(area),
+        onDestinationSelected: (i) => setState(() => _selected = i),
+        destinations: [
+          for (final a in areas)
+            NavigationDestination(icon: Icon(_icons[a]), label: a.label),
+        ],
       ),
     );
   }

@@ -38,15 +38,32 @@ void main() {
     await _pumpApp(tester, _session(Role.technician));
 
     expect(find.text('FieldProof'), findsOneWidget);
-    expect(find.text('My assignments'), findsOneWidget);
-    expect(find.textContaining('assigned to you as a technician'), findsOne);
+    expect(find.text(MobileArea.assignments.description), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 
-  testWidgets('points console roles to the console', (tester) async {
-    await _pumpApp(tester, _session(Role.supervisor));
+  testWidgets('technicians switch to scanning from the navigation bar', (
+    tester,
+  ) async {
+    await _pumpApp(tester, _session(Role.technician));
 
-    expect(find.textContaining('use the FieldProof console'), findsOneWidget);
+    await tester.tap(find.text('Scan asset'));
+    await tester.pumpAndSettle();
+    expect(find.text(MobileArea.scan.description), findsOneWidget);
+    expect(find.text(MobileArea.assignments.description), findsNothing);
   });
+
+  for (final role in Role.values.where((r) => r.usesConsole)) {
+    testWidgets('points ${role.label} to the console, with no navigation', (
+      tester,
+    ) async {
+      await _pumpApp(tester, _session(role));
+
+      expect(find.textContaining('use the FieldProof console'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('Scan asset'), findsNothing);
+    });
+  }
 
   testWidgets('uses padded tap targets for gloved use', (tester) async {
     await _pumpApp(tester, const SignedOutSession());

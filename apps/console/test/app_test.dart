@@ -12,54 +12,112 @@ ActiveSession _session(Role role) => ActiveSession(
   membership: OrgMembership(orgId: 'acme', role: role),
 );
 
-Future<void> _pumpApp(WidgetTester tester, Session initial) async {
+Future<void> _pumpApp(WidgetTester tester, FakeAuthGateway gateway) async {
+  tester.view.physicalSize = const Size(1280, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        authGatewayProvider.overrideWithValue(
-          FakeAuthGateway(initial: initial),
-        ),
-      ],
+      overrides: [authGatewayProvider.overrideWithValue(gateway)],
       child: const FieldProofConsoleApp(),
     ),
   );
   await tester.pumpAndSettle();
 }
 
+Future<void> _pumpAs(WidgetTester tester, Session initial) =>
+    _pumpApp(tester, FakeAuthGateway(initial: initial));
+
+List<String> _railLabels(WidgetTester tester) {
+  final rail = find.byType(NavigationRail);
+  if (rail.evaluate().isEmpty) return const [];
+  return tester
+      .widget<NavigationRail>(rail)
+      .destinations
+      .map((d) => (d.label as Text).data!)
+      .toList();
+}
+
 void main() {
   testWidgets('asks signed-out users to sign in', (tester) async {
-    await _pumpApp(tester, const SignedOutSession());
+    await _pumpAs(tester, const SignedOutSession());
 
     expect(find.text('FieldProof Console'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
   });
 
-  testWidgets('lists one area per console role and marks the user\'s own', (
+  testWidgets('admins get every console area', (tester) async {
+    await _pumpAs(tester, _session(Role.admin));
+
+    expect(_railLabels(tester), [
+      for (final area in ConsoleArea.values) area.label,
+    ]);
+  });
+
+  testWidgets('supervisors get no template or user management', (tester) async {
+    await _pumpAs(tester, _session(Role.supervisor));
+
+    expect(_railLabels(tester), ['Assignments', 'Reports', 'Sites and assets']);
+    expect(find.text('Checklist templates'), findsNothing);
+    expect(find.text('Users and roles'), findsNothing);
+    expect(find.text('Signed in to acme as Supervisor'), findsOneWidget);
+  });
+
+  testWidgets('selecting a destination opens that area', (tester) async {
+    await _pumpAs(tester, _session(Role.admin));
+
+    expect(find.text(ConsoleArea.assignments.description), findsOneWidget);
+    await tester.tap(find.text('Users and roles'));
+    await tester.pumpAndSettle();
+    expect(find.text(ConsoleArea.users.description), findsOneWidget);
+    expect(find.text(ConsoleArea.assignments.description), findsNothing);
+  });
+
+  testWidgets('client viewers only see reports, without a rail', (
     tester,
   ) async {
-    await _pumpApp(tester, _session(Role.supervisor));
+    await _pumpAs(tester, _session(Role.clientViewer));
 
-    expect(find.text('Signed in to acme as Supervisor'), findsOneWidget);
-    for (final role in Role.values.where((r) => r.usesConsole)) {
-      expect(find.text(role.label), findsOneWidget);
-    }
-    expect(find.text(Role.technician.label), findsNothing);
-    final own = tester.widget<ListTile>(
-      find.ancestor(
-        of: find.text(Role.supervisor.label),
-        matching: find.byType(ListTile),
-      ),
-    );
-    expect(own.selected, isTrue);
-    expect(find.text('Your role'), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.text(ConsoleArea.reports.description), findsOneWidget);
+    expect(find.text('Sites and assets'), findsNothing);
+    expect(find.text('Assignments'), findsNothing);
   });
 
   testWidgets('tells technicians the console has no area for them', (
     tester,
   ) async {
-    await _pumpApp(tester, _session(Role.technician));
+    await _pumpAs(tester, _session(Role.technician));
 
+    expect(find.text('No console area for your role'), findsOneWidget);
     expect(find.textContaining('work in the FieldProof mobile app'), findsOne);
-    expect(find.text('Your role'), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('a demoted admin loses admin areas after the token refreshes', (
+    tester,
+  ) async {
+    const email = 'ana.admin@acme-demo.example';
+    final account = FakeAccount(
+      password: 'pw',
+      claims: {'org_id': 'acme', 'role': 'admin'},
+    );
+    final gateway = FakeAuthGateway(accounts: {email: account});
+    await _pumpApp(tester, gateway);
+    await gateway.signIn(email: email, password: 'pw');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Users and roles'));
+    await tester.pumpAndSettle();
+    expect(find.text(ConsoleArea.users.description), findsOneWidget);
+
+    account.claims = {'org_id': 'acme', 'role': 'supervisor'};
+    await gateway.refreshClaims();
+    await tester.pumpAndSettle();
+
+    expect(_railLabels(tester), ['Assignments', 'Reports', 'Sites and assets']);
+    expect(find.text(ConsoleArea.users.description), findsNothing);
+    expect(find.text(ConsoleArea.assignments.description), findsOneWidget);
   });
 }
