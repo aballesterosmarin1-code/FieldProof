@@ -14,6 +14,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  serverTimestamp,
   setDoc,
   updateDoc,
   type Firestore,
@@ -80,10 +81,26 @@ const acmeAsset = firstOf(seed.assets, "acme");
 const globexSite = firstOf(seed.sites, "globex");
 const globexAsset = firstOf(seed.assets, "globex");
 const ACME_TEMPLATE = `${ACME}/templates/extinguisher-quarterly`;
+const ACME_SITE_ID_FOR_INSPECTION = acmeSite.path.split("/").pop()!;
 const templateVersion = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "../../fixtures/scoring-golden/templates/extinguisher-quarterly-v1.json"), "utf8"),
 ) as Record<string, unknown>;
 const templateHead = { title: templateVersion["title"], assetType: templateVersion["assetType"], latestVersion: 1 };
+const ACME_INSPECTION = `${ACME}/inspections/insp_matrix`;
+const inspectionDoc = {
+  assetId: "acme-asset-001",
+  siteId: ACME_SITE_ID_FOR_INSPECTION,
+  templateId: "extinguisher-quarterly",
+  templateVersion: 1,
+  assignees: ["u-luis"],
+  status: "assigned",
+  dueAt: "2026-12-10T16:00:00Z",
+  revision: 0,
+  result: null,
+  score: null,
+  createdBy: "u-supervisor",
+  requestHash: "x",
+};
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -93,6 +110,8 @@ const baseDocs = [
   // As `publishTemplateVersion` stores them.
   { path: ACME_TEMPLATE, data: templateHead },
   { path: `${ACME_TEMPLATE}/versions/1`, data: { ...templateVersion, publishedBy: "u-admin" } },
+  // As `assignInspection` stores it, assigned to another technician.
+  { path: ACME_INSPECTION, data: inspectionDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -163,9 +182,34 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => updateDoc(doc(db, `${ACME_TEMPLATE}/versions/1`), { title: "Edited after publishing" }),
     (db) => deleteDoc(doc(db, `${ACME_TEMPLATE}/versions/1`)),
   ],
+  "Read and list all inspections of the org and their events": [
+    (db) => getDoc(doc(db, ACME_INSPECTION)),
+    (db) => getDocs(collection(db, `${ACME}/inspections`)),
+    (db) => getDocs(collection(db, `${ACME_INSPECTION}/events`)),
+  ],
+  "Create, change or delete an inspection": [
+    (db) => setDoc(doc(db, `${ACME}/inspections/insp_new`), inspectionDoc),
+    (db) => updateDoc(doc(db, ACME_INSPECTION), { status: "approved" }),
+    (db) => deleteDoc(doc(db, ACME_INSPECTION)),
+  ],
+  // Only assignees may append (see tests/rules/inspections.test.ts); none of
+  // the matrix accounts is assigned to this inspection.
+  "Append an event to an inspection assigned to someone else": [
+    (db) =>
+      setDoc(doc(db, `${ACME_INSPECTION}/events/01JF0000000000000000000001`), {
+        type: "answer",
+        questionId: "accessible",
+        value: true,
+        authorUid: "u-technician",
+        deviceId: "dev-1",
+        baseRevision: 0,
+        clientCreatedAt: Timestamp.now(),
+        receivedAt: serverTimestamp(),
+      }),
+  ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),
-    (db) => getDoc(doc(db, `${ACME}/inspections/i1`)),
+    (db) => getDoc(doc(db, `${ACME_INSPECTION}/conflicts/c1`)),
     (db) => getDoc(doc(db, `${ACME}/members/u1`)),
   ],
 };
@@ -185,6 +229,9 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     for (const { path, data } of baseDocs) {
       const stored: Record<string, unknown> = { ...data };
+      if (typeof stored["dueAt"] === "string") {
+        stored["dueAt"] = Timestamp.fromDate(new Date(stored["dueAt"] as string));
+      }
       if (typeof stored["lastInspectionAt"] === "string") {
         stored["lastInspectionAt"] = Timestamp.fromDate(new Date(stored["lastInspectionAt"] as string));
       }

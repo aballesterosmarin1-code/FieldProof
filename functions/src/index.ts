@@ -4,6 +4,11 @@ import { onCall } from "firebase-functions/v2/https";
 import { adminClaimsStore } from "./claims/adminStore.js";
 import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
 import { buildHealth } from "./health.js";
+import { adminAssignmentStore } from "./inspections/adminStore.js";
+import {
+  assignInspection as assignInspectionHandler,
+  type AssignmentStore,
+} from "./inspections/assignInspection.js";
 import { adminTemplateStore } from "./templates/adminStore.js";
 import {
   publishTemplateVersion as publishTemplateVersionHandler,
@@ -31,4 +36,11 @@ let templateStore: TemplateStore | undefined;
 /** Admin-only: validates and publishes the next immutable version of a checklist template. */
 export const publishTemplateVersion = onCall((request) =>
   publishTemplateVersionHandler(request, (templateStore ??= adminTemplateStore())),
+);
+
+let assignmentStore: AssignmentStore | undefined;
+
+/** Supervisors and admins: creates an inspection and assigns it to technicians. Idempotent per key. */
+export const assignInspection = onCall((request) =>
+  assignInspectionHandler(request, (assignmentStore ??= adminAssignmentStore())),
 );

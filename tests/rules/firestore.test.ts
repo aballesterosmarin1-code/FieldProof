@@ -7,11 +7,11 @@ import { claims, startRulesEnv } from "./env.js";
 let env: RulesTestEnvironment;
 
 // Paths without a rule yet (orgs, sites and assets are covered in
-// org-access.test.ts, templates and their versions in role-matrix.test.ts).
+// org-access.test.ts, templates and their versions in role-matrix.test.ts,
+// inspections and their events in inspections.test.ts).
 // Until each gets its own rule, all are closed.
 const paths = [
-  "orgs/acme/inspections/insp-1",
-  "orgs/acme/inspections/insp-1/events/01JF0000000000000000000000",
+  "orgs/acme/inspections/insp-1/conflicts/c-1",
   "orgs/acme/templates/tpl-1/drafts/draft-1",
   "orgs/acme/audit/evt-1",
   "users/tech-1",
@@ -48,7 +48,7 @@ const callers = [
 describe("Firestore rules deny by default", () => {
   it("lets the seed bypass rules, so denials below come from the rules", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      const snapshot = await getDoc(doc(ctx.firestore(), "orgs/acme/inspections/insp-1"));
+      const snapshot = await getDoc(doc(ctx.firestore(), "orgs/acme/inspections/insp-1/conflicts/c-1"));
       expect(snapshot.data()).toEqual({ seeded: true });
     });
   });
@@ -68,13 +68,13 @@ describe("Firestore rules deny by default", () => {
     it("cannot list collections", async () => {
       const db = context().firestore();
       await assertFails(getDocs(collection(db, "orgs")));
-      await assertFails(getDocs(collection(db, "orgs/acme/inspections/insp-1/events")));
+      await assertFails(getDocs(collection(db, "orgs/acme/inspections/insp-1/conflicts")));
     });
   });
 
   it("still lets the admin path read after client writes were denied", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      await assertSucceeds(getDoc(doc(ctx.firestore(), "orgs/acme/inspections/insp-1")));
+      await assertSucceeds(getDoc(doc(ctx.firestore(), "orgs/acme/inspections/insp-1/conflicts/c-1")));
     });
   });
 });
