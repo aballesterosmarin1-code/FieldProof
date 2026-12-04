@@ -1,0 +1,563 @@
+import 'package:fieldproof_core/fieldproof_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'inspection_repository.dart';
+import 'labels.dart';
+import 'signature_pad.dart';
+
+/// Runs one inspection's checklist.
+///
+/// Every answer, note and signature is saved at once as a new event (there
+/// is no save button for the whole form), so nothing is lost if the app is
+/// closed. Writes go to Firestore's local cache first and sync when the
+/// device is online. The score shown is the Dart preview; the server's
+/// result is final.
+class RunnerPage extends ConsumerStatefulWidget {
+  const RunnerPage({
+    super.key,
+    required this.session,
+    required this.inspection,
+    required this.asset,
+  });
+
+  final ActiveSession session;
+  final Inspection inspection;
+  final AssetRecord? asset;
+
+  @override
+  ConsumerState<RunnerPage> createState() => _RunnerPageState();
+}
+
+class _RunnerPageState extends ConsumerState<RunnerPage> {
+  /// Events written from this screen that the event stream has not shown
+  /// yet, so answers appear at once even before the cache reports them.
+  final Map<String, StoredEvent> _local = {};
+
+  String get _orgId => widget.session.membership.orgId;
+
+  /// The live inspection (status and revision change on the server).
+  Inspection _current() {
+    final list = ref
+        .watch(assignmentsProvider((_orgId, widget.session.uid)))
+        .value;
+    if (list != null) {
+      for (final i in list) {
+        if (i.id == widget.inspection.id) return i;
+      }
+    }
+    return widget.inspection;
+  }
+
+  EventContext _context(Inspection inspection) => EventContext(
+    authorUid: widget.session.uid,
+    deviceId: ref.read(deviceIdProvider),
+    baseRevision: inspection.revision,
+    now: ref.read(clockProvider),
+  );
+
+  void _write(InspectionEventDraft draft) {
+    setState(() => _local[draft.id] = draft.toPending());
+    ref
+        .read(inspectionRepositoryProvider)
+        .appendEvent(_orgId, widget.inspection.id, draft)
+        .catchError((Object _) {
+          if (!mounted) return;
+          setState(() => _local.remove(draft.id));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'The server refused this change. The inspection may have '
+                'been submitted or reassigned.',
+              ),
+            ),
+          );
+        });
+  }
+
+  /// Builds an event and writes it; shows why if it is not valid.
+  bool _tryWrite(InspectionEventDraft Function() build) {
+    try {
+      _write(build());
+      return true;
+    } on InvalidEventException catch (e) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inspection = _current();
+    final template = ref.watch(
+      templateProvider((
+        _orgId,
+        inspection.templateId,
+        inspection.templateVersion,
+      )),
+    );
+    final events = ref.watch(eventsProvider((_orgId, inspection.id)));
+    final asset = widget.asset;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          asset == null ? 'Inspection' : '${asset.typeLabel} ${asset.serial}',
+        ),
+      ),
+      body: SafeArea(
+        child: switch ((template, events)) {
+          (AsyncError(), _) => const _Centered(
+            'This checklist is not available offline yet. Open it once '
+            'while connected.',
+          ),
+          (_, AsyncError()) => const _Centered(
+            'The answers could not be loaded.',
+          ),
+          (AsyncData(value: final t), AsyncData(value: final stored)) =>
+            _buildRunner(context, inspection, t, stored),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
+    );
+  }
+
+  Widget _buildRunner(
+    BuildContext context,
+    Inspection inspection,
+    TemplateVersion template,
+    List<StoredEvent> stored,
+  ) {
+    final storedIds = {for (final e in stored) e.id};
+    _local.removeWhere((id, _) => storedIds.contains(id));
+    final state = RunnerState.fromEvents(template, [
+      ...stored,
+      ..._local.values,
+    ]);
+    final editable =
+        inspection.status.acceptsAnswers &&
+        inspection.isAssignedTo(widget.session.uid);
+    final ids = ref.read(ulidGeneratorProvider);
+    final now = ref.watch(clockProvider);
+    final preview = scoreInspection(
+      template,
+      state.scoringInput(localDate(now())),
+    );
+    final textTheme = Theme.of(context).textTheme;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        Text(template.title, style: textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Text(
+          'Due ${formatDue(inspection.dueAt)} · '
+          '${statusLabel(inspection.status)} · v${template.version}',
+        ),
+        if (!editable)
+          const _Banner(
+            'This inspection can no longer be changed.',
+            icon: Icons.lock_outline,
+          ),
+        if (state.pendingCount > 0)
+          _Banner(
+            '${state.pendingCount} '
+            '${state.pendingCount == 1 ? 'change is' : 'changes are'} saved '
+            'on this device and will sync when you are online.',
+            icon: Icons.cloud_upload_outlined,
+          ),
+        const SizedBox(height: 8),
+        PreviewCard(result: preview),
+        const SizedBox(height: 16),
+        for (final (i, question) in template.questions.indexed)
+          QuestionCard(
+            number: i + 1,
+            question: question,
+            answer: state.answers[question.id],
+            needsPhoto: template.requiredPhotos.contains(question.id),
+            enabled: editable,
+            onAnswer: (value) {
+              if (state.answers[question.id] == value) return true;
+              return _tryWrite(
+                () => InspectionEventDraft.answer(
+                  ids: ids,
+                  question: question,
+                  value: value,
+                  context: _context(inspection),
+                ),
+              );
+            },
+          ),
+        const SizedBox(height: 16),
+        Text('Notes', style: textTheme.titleLarge),
+        for (final note in state.notes)
+          ListTile(
+            leading: const Icon(Icons.notes),
+            title: Text(note.value! as String),
+            subtitle: note.questionId == null
+                ? null
+                : Text(
+                    template.question(note.questionId!)?.prompt ??
+                        note.questionId!,
+                  ),
+          ),
+        if (editable)
+          NoteComposer(
+            onAdd: (text) => _tryWrite(
+              () => InspectionEventDraft.note(
+                ids: ids,
+                text: text,
+                context: _context(inspection),
+              ),
+            ),
+          ),
+        const SizedBox(height: 24),
+        Text('Sign-off', style: textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (state.signature != null) ...[
+          Semantics(
+            label: 'Saved signature',
+            child: SizedBox(
+              height: 90,
+              child: CustomPaint(
+                painter: StrokePainter.signature(
+                  state.signature!,
+                  Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+          const Text('Signed. Sign again below to replace it.'),
+          const SizedBox(height: 8),
+        ],
+        if (editable)
+          SignaturePad(
+            onSave: (signature) => _tryWrite(
+              () => InspectionEventDraft.signature(
+                ids: ids,
+                signature: signature,
+                context: _context(inspection),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Centered extends StatelessWidget {
+  const _Centered(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodyLarge,
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner(this.text, {required this.icon});
+
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(
+      children: [
+        Icon(icon),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
+}
+
+/// The local score, clearly labelled as a preview.
+class PreviewCard extends StatelessWidget {
+  const PreviewCard({super.key, required this.result});
+
+  final ScoreResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final missing = result.missingRequired.length;
+    final photos = result.missingPhotos.length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Preview: ${resultLabel(result.result)}',
+              style: textTheme.titleMedium,
+            ),
+            const Text(
+              'Calculated on this device; the server result is final.',
+            ),
+            if (missing > 0)
+              Text(
+                '$missing required ${missing == 1 ? 'answer' : 'answers'} '
+                'missing.',
+              ),
+            if (photos > 0)
+              Text(
+                '$photos required ${photos == 1 ? 'photo' : 'photos'} '
+                'missing. Photo capture is not available yet.',
+              ),
+            for (final failure in result.failedRules)
+              Text(
+                '${failure.rule.severity.wireName.toUpperCase()}: '
+                '${failure.rule.action}',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One question with the input for its type.
+class QuestionCard extends StatelessWidget {
+  const QuestionCard({
+    super.key,
+    required this.number,
+    required this.question,
+    required this.answer,
+    required this.needsPhoto,
+    required this.enabled,
+    required this.onAnswer,
+  });
+
+  final int number;
+  final Question question;
+  final Object? answer;
+  final bool needsPhoto;
+  final bool enabled;
+
+  /// Saves an answer; returns false if it was refused.
+  final bool Function(Object value) onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$number. ${question.prompt}${question.required ? ' *' : ''}',
+              style: textTheme.titleMedium,
+            ),
+            if (needsPhoto) Text('Needs a photo.', style: textTheme.bodySmall),
+            const SizedBox(height: 12),
+            switch (question.type) {
+              QuestionType.yesNo => SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Yes')),
+                  ButtonSegment(value: false, label: Text('No')),
+                ],
+                selected: {if (answer is bool) answer! as bool},
+                emptySelectionAllowed: true,
+                onSelectionChanged: enabled
+                    ? (s) {
+                        if (s.isNotEmpty) onAnswer(s.first);
+                      }
+                    : null,
+              ),
+              QuestionType.choice => Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in question.options)
+                    ChoiceChip(
+                      label: Text(option.label),
+                      selected: answer == option.id,
+                      onSelected: enabled ? (_) => onAnswer(option.id) : null,
+                    ),
+                ],
+              ),
+              QuestionType.number || QuestionType.text => _TypedAnswer(
+                key: ValueKey('answer-${question.id}'),
+                question: question,
+                answer: answer,
+                enabled: enabled,
+                onAnswer: onAnswer,
+              ),
+            },
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A number or text answer, saved when submitted or with the save button.
+class _TypedAnswer extends StatefulWidget {
+  const _TypedAnswer({
+    super.key,
+    required this.question,
+    required this.answer,
+    required this.enabled,
+    required this.onAnswer,
+  });
+
+  final Question question;
+  final Object? answer;
+  final bool enabled;
+  final bool Function(Object value) onAnswer;
+
+  @override
+  State<_TypedAnswer> createState() => _TypedAnswerState();
+}
+
+class _TypedAnswerState extends State<_TypedAnswer> {
+  late final _controller = TextEditingController(text: _text(widget.answer));
+  String? _error;
+
+  static String _text(Object? answer) => answer == null ? '' : '$answer';
+
+  bool get _isNumber => widget.question.type == QuestionType.number;
+
+  @override
+  void didUpdateWidget(_TypedAnswer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Show an answer that arrived from the server, unless the field is
+    // being edited.
+    if (oldWidget.answer != widget.answer &&
+        _controller.text == _text(oldWidget.answer)) {
+      _controller.text = _text(widget.answer);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final text = _controller.text.trim();
+    final q = widget.question;
+    if (text.isEmpty) {
+      setState(() => _error = 'Enter an answer first.');
+      return;
+    }
+    Object value = text;
+    if (_isNumber) {
+      final parsed = num.tryParse(text.replaceAll(',', '.'));
+      if (parsed == null || !isValidAnswer(q, parsed)) {
+        final range = [
+          if (q.min != null) 'from ${q.min}',
+          if (q.max != null) 'to ${q.max}',
+        ].join(' ');
+        setState(
+          () => _error = 'Enter a number${range.isEmpty ? '' : ' $range'}.',
+        );
+        return;
+      }
+      value = parsed;
+    }
+    setState(() => _error = null);
+    widget.onAnswer(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            enabled: widget.enabled,
+            keyboardType: _isNumber
+                ? const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  )
+                : TextInputType.multiline,
+            maxLines: _isNumber ? 1 : null,
+            maxLength: _isNumber ? null : maxTextAnswer,
+            decoration: InputDecoration(
+              border: const OutlineInputBorder(),
+              suffixText: q.unit,
+              errorText: _error,
+              labelText: _isNumber ? 'Value' : 'Answer',
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: 'Save answer',
+          onPressed: widget.enabled ? _save : null,
+          icon: const Icon(Icons.check),
+        ),
+      ],
+    );
+  }
+}
+
+/// Adds a free-text note to the inspection.
+class NoteComposer extends StatefulWidget {
+  const NoteComposer({super.key, required this.onAdd});
+
+  /// Returns false if the note was refused.
+  final bool Function(String text) onAdd;
+
+  @override
+  State<NoteComposer> createState() => _NoteComposerState();
+}
+
+class _NoteComposerState extends State<NoteComposer> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: TextField(
+          controller: _controller,
+          maxLength: maxNoteLength,
+          maxLines: null,
+          decoration: const InputDecoration(
+            labelText: 'Add a note',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      IconButton.filledTonal(
+        tooltip: 'Add note',
+        onPressed: () {
+          if (widget.onAdd(_controller.text)) _controller.clear();
+        },
+        icon: const Icon(Icons.add),
+      ),
+    ],
+  );
+}

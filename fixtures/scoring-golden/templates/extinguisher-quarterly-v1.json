@@ -1,0 +1,34 @@
+{
+  "templateId": "extinguisher-quarterly",
+  "version": 1,
+  "title": "Quarterly fire extinguisher check",
+  "assetType": "fire_extinguisher",
+  "questions": [
+    { "id": "accessible", "type": "yes_no", "prompt": "Is the extinguisher visible and unobstructed?", "required": true },
+    { "id": "pressure_bar", "type": "number", "prompt": "Gauge pressure", "required": true, "min": 0, "max": 30, "unit": "bar" },
+    {
+      "id": "seal_condition",
+      "type": "choice",
+      "prompt": "Condition of the tamper seal",
+      "required": true,
+      "options": [
+        { "id": "intact", "label": "Intact" },
+        { "id": "damaged", "label": "Damaged" },
+        { "id": "missing", "label": "Missing" }
+      ]
+    },
+    { "id": "hose_ok", "type": "yes_no", "prompt": "Is the hose free of cracks and blockages?", "required": true },
+    { "id": "label_readable", "type": "yes_no", "prompt": "Is the instruction label readable?", "required": false },
+    { "id": "remarks", "type": "text", "prompt": "Remarks", "required": false }
+  ],
+  "rules": [
+    { "id": "blocked_access", "when": { "questionId": "accessible", "operator": "eq", "value": false }, "severity": "major", "action": "Clear the access path" },
+    { "id": "low_pressure", "when": { "questionId": "pressure_bar", "operator": "lt", "value": 8 }, "severity": "critical", "action": "Take out of service and recharge" },
+    { "id": "high_pressure", "when": { "questionId": "pressure_bar", "operator": "gt", "value": 18 }, "severity": "major", "action": "Have the cylinder checked by the supplier" },
+    { "id": "seal_broken", "when": { "questionId": "seal_condition", "operator": "in", "value": ["damaged", "missing"] }, "severity": "major", "action": "Inspect contents and replace the seal" },
+    { "id": "hose_damaged", "when": { "questionId": "hose_ok", "operator": "eq", "value": false }, "severity": "critical", "action": "Replace the hose before returning to service" },
+    { "id": "label_unreadable", "when": { "questionId": "label_readable", "operator": "neq", "value": true }, "severity": "minor", "action": "Replace the instruction label" }
+  ],
+  "requiredPhotos": ["seal_condition"],
+  "reinspectionDays": { "pass": 90, "minor": 60, "major": 30, "critical": 7 }
+}

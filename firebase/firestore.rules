@@ -112,6 +112,86 @@ service cloud.firestore {
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastInspectionAt']);
         allow delete: if isAdmin(orgId);
       }
+
+      // --- Checklist templates -------------------------------------------------
+
+      // Published template versions are immutable and validated by the
+      // authoritative scoring engine, so every write goes through the
+      // admin-only `publishTemplateVersion` callable. Technicians read them to
+      // run inspections; client viewers see results in reports only.
+      match /templates/{templateId} {
+        allow read: if isStaff(orgId);
+        allow write: if false;
+
+        match /versions/{version} {
+          allow read: if isStaff(orgId);
+          allow write: if false;
+        }
+      }
+
+      // --- Inspections -------------------------------------------------------
+
+      // Created by the `assignInspection` callable; status, revision, result
+      // and score are written by functions only, so clients never write the
+      // inspection itself. Supervisors and admins see every inspection of the
+      // org; a technician sees only the ones listing them as an assignee (a
+      // list query must filter on `assignees array-contains <uid>`).
+      function canReadInspection(data) {
+        return hasRole(orgId, ['supervisor', 'admin'])
+          || (hasRole(orgId, ['technician']) && request.auth.uid in data.assignees);
+      }
+
+      match /inspections/{inspectionId} {
+        allow read: if canReadInspection(resource.data);
+        allow write: if false;
+
+        function inspection() {
+          return get(/databases/$(database)/documents/orgs/$(orgId)/inspections/$(inspectionId)).data;
+        }
+
+        // --- Events ----------------------------------------------------------
+
+        // The runner's append-only log. An assigned technician creates
+        // answer, note and signature events while the inspection is open;
+        // photo references and submission arrive with their own milestones.
+        // The ID is a client ULID, `authorUid` is the caller, and
+        // `receivedAt` must be the server's request time, so ordering never
+        // depends on device clocks. `baseRevision` cannot claim a revision
+        // the server has not reached. Events are never changed or deleted.
+        function validEvent(data) {
+          return data.keys().hasAll(['type', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
+            && data.keys().hasOnly(['type', 'questionId', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
+            && data.authorUid == request.auth.uid
+            && data.receivedAt == request.time
+            && data.clientCreatedAt is timestamp
+            && isText(data.deviceId, 64)
+            && data.baseRevision is int
+            && data.baseRevision >= 0
+            && data.baseRevision <= inspection().revision
+            && (
+              (data.type == 'answer'
+                && isText(data.get('questionId', null), 64)
+                && (data.value is bool || data.value is number || isText(data.value, 2000)))
+              || (data.type == 'note'
+                && optionalText(data, 'questionId', 64)
+                && isText(data.value, 2000))
+              || (data.type == 'signature'
+                && !('questionId' in data)
+                && isText(data.value, 20000)
+                && data.value.matches('^[0-9]+,[0-9]+([ ;][0-9]+,[0-9]+)*$'))
+            );
+        }
+
+        match /events/{eventId} {
+          allow read: if canReadInspection(inspection());
+          allow create: if hasRole(orgId, ['technician'])
+            && eventId.matches('^[0-7][0-9A-HJKMNP-TV-Z]{25}$')
+            && request.auth.uid in inspection().assignees
+            && inspection().status in ['assigned', 'in_progress']
+            && validEvent(request.resource.data);
+          allow update, delete: if false;
+        }
+      }
     }
 
     // Everything else, including any path added later without a rule.

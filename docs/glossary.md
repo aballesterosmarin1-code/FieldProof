@@ -11,10 +11,11 @@ Terms used in code, documents and the UI. Wire names (the strings stored in Fire
 | **Asset** | One piece of equipment at a site (extinguisher, HVAC unit, elevator, forklift). Belongs to exactly one site. |
 | **QR token** | A random token printed on an asset's QR label. It is not the serial number, so a label does not reveal asset details. |
 | **Checklist template** | The questions, required photos and scoring rules for one type of inspection. |
-| **Template version** | A published snapshot of a template. Immutable once published; every inspection records the version it used. |
-| **Question** | One checklist item, with a type (yes/no, choice, number, text, photo, signature). |
+| **Template version** | A published snapshot of a template. Immutable once published (only the `publishTemplateVersion` callable writes versions); every inspection records the version it used. See [rule language](templates/rule-language.md). |
+| **Question** | One checklist item, with a type: `yes_no`, `choice`, `number` or `text`. Required photos are listed on the template version, and the sign-off signature is its own event. |
 | **Scoring rule** | `{id, when: {questionId, operator, value}, severity, action}`. Applied to answers to produce failures and a result. |
-| **Severity** | How serious a rule failure is (for example minor, major, critical). Any critical failure fails the inspection and severity sets the re-inspection interval. |
+| **Severity** | How serious a rule failure is: `minor`, `major` or `critical`. Any critical failure fails the inspection; the worst severity sets the re-inspection interval. |
+| **Inspection result** | `pass`, `pass_with_findings` (failures, none critical), `fail` (a critical failure) or `incomplete` (a required answer or photo is missing). |
 | **Inspection** | One run of a template version on one asset, assigned to one or more technicians with a due date. |
 | **Assignment** | The link between an inspection and its technicians. Technicians only see inspections assigned to them. |
 | **Inspection status** | `assigned` → `in_progress` → `submitted` → `approved`. Written only by Cloud Functions. |

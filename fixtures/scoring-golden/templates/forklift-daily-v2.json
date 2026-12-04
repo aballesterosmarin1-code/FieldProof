@@ -1,0 +1,33 @@
+{
+  "templateId": "forklift-daily",
+  "version": 2,
+  "title": "Forklift pre-shift check",
+  "assetType": "forklift",
+  "questions": [
+    {
+      "id": "fork_wear",
+      "type": "choice",
+      "prompt": "Fork wear",
+      "required": true,
+      "options": [
+        { "id": "none", "label": "None" },
+        { "id": "light", "label": "Light" },
+        { "id": "heavy", "label": "Heavy" },
+        { "id": "cracked", "label": "Cracked" }
+      ]
+    },
+    { "id": "horn_works", "type": "yes_no", "prompt": "Does the horn work?", "required": true },
+    { "id": "battery_pct", "type": "number", "prompt": "Battery charge", "required": false, "min": 0, "max": 100, "unit": "%" },
+    { "id": "hydraulic_leak_ml", "type": "number", "prompt": "Hydraulic fluid found under the truck", "required": false, "min": 0, "unit": "ml" }
+  ],
+  "rules": [
+    { "id": "forks_not_ok", "when": { "questionId": "fork_wear", "operator": "not_in", "value": ["none", "light"] }, "severity": "major", "action": "Tag out and have the forks assessed" },
+    { "id": "forks_cracked", "when": { "questionId": "fork_wear", "operator": "eq", "value": "cracked" }, "severity": "critical", "action": "Remove from service" },
+    { "id": "horn_silent", "when": { "questionId": "horn_works", "operator": "neq", "value": true }, "severity": "major", "action": "Repair the horn before use" },
+    { "id": "battery_low", "when": { "questionId": "battery_pct", "operator": "lte", "value": 20 }, "severity": "minor", "action": "Charge before the next shift" },
+    { "id": "leak_found", "when": { "questionId": "hydraulic_leak_ml", "operator": "gte", "value": 0.5 }, "severity": "major", "action": "Find and fix the hydraulic leak" },
+    { "id": "battery_exact_zero", "when": { "questionId": "battery_pct", "operator": "eq", "value": 0 }, "severity": "major", "action": "Check the charger and battery connector" }
+  ],
+  "requiredPhotos": [],
+  "reinspectionDays": { "pass": 14, "minor": 7, "major": 2, "critical": 1 }
+}

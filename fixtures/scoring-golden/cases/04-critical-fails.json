@@ -1,0 +1,45 @@
+{
+  "name": "critical-fails",
+  "description": "A critical failure fails the inspection; the worst severity sets the interval and failures keep rule order.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 7.5,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": false
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "fail",
+    "highestSeverity": "critical",
+    "failedRules": [
+      {
+        "ruleId": "low_pressure",
+        "questionId": "pressure_bar",
+        "severity": "critical",
+        "action": "Take out of service and recharge"
+      },
+      {
+        "ruleId": "label_unreadable",
+        "questionId": "label_readable",
+        "severity": "minor",
+        "action": "Replace the instruction label"
+      }
+    ],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 4,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2026-12-10"
+  }
+}

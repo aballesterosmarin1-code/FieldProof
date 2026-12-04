@@ -1,0 +1,42 @@
+{
+  "name": "missing-required",
+  "description": "A required answer is missing: incomplete with no date; other rules are still reported for the preview.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": false,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "incomplete",
+    "highestSeverity": "major",
+    "failedRules": [
+      {
+        "ruleId": "blocked_access",
+        "questionId": "accessible",
+        "severity": "major",
+        "action": "Clear the access path"
+      }
+    ],
+    "skippedRules": [
+      "hose_damaged"
+    ],
+    "missingRequired": [
+      "hose_ok"
+    ],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 4,
+      "evaluated": 5
+    },
+    "reinspectionDue": null
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "no-questions",
+  "description": "A template needs at least one question; rules may be empty.",
+  "template": {
+    "templateId": "empty-check",
+    "version": 1,
+    "title": "Empty",
+    "assetType": "forklift",
+    "questions": [],
+    "rules": [],
+    "requiredPhotos": [],
+    "reinspectionDays": {
+      "pass": 30,
+      "minor": 14,
+      "major": 7,
+      "critical": 1
+    }
+  },
+  "expectedIssues": [
+    {
+      "code": "too_few",
+      "path": "questions"
+    }
+  ]
+}

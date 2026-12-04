@@ -1,0 +1,190 @@
+{
+  "name": "wrong-types-and-limits",
+  "description": "Wrong JSON types, numbers outside the shared limits and malformed nested objects.",
+  "template": {
+    "templateId": "hvac-monthly",
+    "version": "1",
+    "title": "Monthly HVAC check",
+    "assetType": "HVAC unit",
+    "questions": [
+      {
+        "id": "filter",
+        "type": "choice",
+        "prompt": "Filter state",
+        "required": true,
+        "options": [
+          {
+            "id": "OK",
+            "label": "Clean"
+          },
+          {
+            "id": "dirty",
+            "label": "Dirty",
+            "color": "red"
+          },
+          "blocked"
+        ]
+      },
+      {
+        "id": "delta_t",
+        "type": "number",
+        "prompt": "Supply/return difference",
+        "required": true,
+        "min": "0",
+        "max": 2000000000,
+        "unit": "kelvin per minute"
+      },
+      {
+        "id": "noise",
+        "type": 3,
+        "prompt": "Unusual noise?",
+        "required": true
+      },
+      "extra"
+    ],
+    "rules": [
+      {
+        "id": "too_hot",
+        "when": {
+          "questionId": "delta_t",
+          "operator": "gt",
+          "value": 2000000000
+        },
+        "severity": "major",
+        "action": "Check refrigerant"
+      },
+      {
+        "id": "Filter",
+        "when": {
+          "questionId": "filter",
+          "operator": "eq"
+        },
+        "severity": 2,
+        "action": "Replace the filter"
+      },
+      {
+        "id": "filter_in",
+        "when": {
+          "questionId": "filter",
+          "operator": "not_in",
+          "value": []
+        },
+        "severity": "minor",
+        "action": "Replace the filter"
+      },
+      {
+        "id": "noisy",
+        "when": [
+          "noise"
+        ],
+        "severity": "minor",
+        "action": "Listen again"
+      },
+      {
+        "id": "no_when",
+        "severity": "minor",
+        "action": "Nothing"
+      }
+    ],
+    "requiredPhotos": [
+      7
+    ],
+    "reinspectionDays": {
+      "pass": 0,
+      "minor": 2.5,
+      "major": "7",
+      "critical": 1,
+      "extra": 3
+    }
+  },
+  "expectedIssues": [
+    {
+      "code": "invalid_id",
+      "path": "assetType"
+    },
+    {
+      "code": "invalid_id",
+      "path": "questions[0].options[0].id"
+    },
+    {
+      "code": "unknown_field",
+      "path": "questions[0].options[1].color"
+    },
+    {
+      "code": "invalid_type",
+      "path": "questions[0].options[2]"
+    },
+    {
+      "code": "invalid_value",
+      "path": "questions[1].max"
+    },
+    {
+      "code": "invalid_type",
+      "path": "questions[1].min"
+    },
+    {
+      "code": "invalid_text",
+      "path": "questions[1].unit"
+    },
+    {
+      "code": "invalid_type",
+      "path": "questions[2].type"
+    },
+    {
+      "code": "invalid_type",
+      "path": "questions[3]"
+    },
+    {
+      "code": "unknown_field",
+      "path": "reinspectionDays.extra"
+    },
+    {
+      "code": "invalid_type",
+      "path": "reinspectionDays.major"
+    },
+    {
+      "code": "invalid_days",
+      "path": "reinspectionDays.minor"
+    },
+    {
+      "code": "invalid_days",
+      "path": "reinspectionDays.pass"
+    },
+    {
+      "code": "invalid_type",
+      "path": "requiredPhotos[0]"
+    },
+    {
+      "code": "invalid_value",
+      "path": "rules[0].when.value"
+    },
+    {
+      "code": "invalid_id",
+      "path": "rules[1].id"
+    },
+    {
+      "code": "invalid_type",
+      "path": "rules[1].severity"
+    },
+    {
+      "code": "missing_field",
+      "path": "rules[1].when.value"
+    },
+    {
+      "code": "invalid_value",
+      "path": "rules[2].when.value"
+    },
+    {
+      "code": "invalid_type",
+      "path": "rules[3].when"
+    },
+    {
+      "code": "missing_field",
+      "path": "rules[4].when"
+    },
+    {
+      "code": "invalid_type",
+      "path": "version"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "not-a-leap-day",
+  "description": "29 Feb 2026 does not exist.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-02-29"
+  },
+  "expectedError": "invalid_completed_on"
+}

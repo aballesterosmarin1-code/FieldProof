@@ -53,6 +53,34 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  scoring-parity:
+    name: Scoring parity (Dart preview vs TypeScript authoritative)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - run: flutter pub get --enforce-lockfile
+      - run: npm ci
+        working-directory: functions
+      # Both engines run every file in fixtures/scoring-golden/ and must
+      # produce exactly the expected JSON, so either one diverging fails here.
+      - name: Dart preview engine on the golden fixtures
+        working-directory: packages/fieldproof_core
+        run: dart test test/scoring_golden_test.dart
+      - name: TypeScript authoritative engine on the golden fixtures
+        working-directory: functions
+        run: npx vitest run test/scoring.golden.test.ts
+
   rules:
     name: Security rules tests on emulators
     runs-on: ubuntu-latest

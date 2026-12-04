@@ -2,9 +2,12 @@ import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_auth/testing.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:fieldproof_mobile/app.dart';
+import 'package:fieldproof_mobile/inspections/inspection_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_inspection_repository.dart';
 
 ActiveSession _session(Role role) => ActiveSession(
   uid: 'u1',
@@ -18,6 +21,9 @@ Future<void> _pumpApp(WidgetTester tester, Session initial) async {
       overrides: [
         authGatewayProvider.overrideWithValue(
           FakeAuthGateway(initial: initial),
+        ),
+        inspectionRepositoryProvider.overrideWithValue(
+          FakeInspectionRepository(),
         ),
       ],
       child: const FieldProofMobileApp(),
@@ -38,7 +44,7 @@ void main() {
     await _pumpApp(tester, _session(Role.technician));
 
     expect(find.text('FieldProof'), findsOneWidget);
-    expect(find.text(MobileArea.assignments.description), findsOneWidget);
+    expect(find.textContaining('No inspections are assigned'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 
@@ -49,8 +55,8 @@ void main() {
 
     await tester.tap(find.text('Scan asset'));
     await tester.pumpAndSettle();
-    expect(find.text(MobileArea.scan.description), findsOneWidget);
-    expect(find.text(MobileArea.assignments.description), findsNothing);
+    expect(find.text('Find asset'), findsOneWidget);
+    expect(find.textContaining('No inspections are assigned'), findsNothing);
   });
 
   for (final role in Role.values.where((r) => r.usesConsole)) {

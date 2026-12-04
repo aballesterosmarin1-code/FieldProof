@@ -1,0 +1,11 @@
+{
+  "name": "not-an-object",
+  "description": "A template version must be a JSON object.",
+  "template": [],
+  "expectedIssues": [
+    {
+      "code": "invalid_type",
+      "path": "$"
+    }
+  ]
+}

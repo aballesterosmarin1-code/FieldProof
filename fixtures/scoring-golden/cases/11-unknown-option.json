@@ -1,0 +1,41 @@
+{
+  "name": "unknown-option",
+  "description": "A choice answer that is not one of the options is invalid.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "corroded",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "incomplete",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [
+      "seal_broken"
+    ],
+    "missingRequired": [
+      "seal_condition"
+    ],
+    "missingPhotos": [],
+    "invalidAnswers": [
+      {
+        "questionId": "seal_condition",
+        "reason": "invalid_value"
+      }
+    ],
+    "score": {
+      "passed": 5,
+      "evaluated": 5
+    },
+    "reinspectionDue": null
+  }
+}

@@ -1,11 +1,11 @@
-import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 
+import { ensureAdminApp } from "../adminApp.js";
 import type { UserClaimsStore } from "./setUserRole.js";
 
 /** `UserClaimsStore` backed by Firebase Auth through the Admin SDK. */
 export function adminClaimsStore(): UserClaimsStore {
-  if (getApps().length === 0) initializeApp();
+  ensureAdminApp();
   const auth = getAuth();
   return {
     async getClaims(uid) {

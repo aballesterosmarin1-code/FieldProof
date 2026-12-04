@@ -1,0 +1,48 @@
+{
+  "name": "forklift-inclusive-bounds-year-end",
+  "description": "lte 20 and gte 0.5 include the limit; two days after 31 Dec is in the next year.",
+  "template": "forklift-daily-v2",
+  "input": {
+    "answers": {
+      "fork_wear": "light",
+      "horn_works": false,
+      "battery_pct": 20,
+      "hydraulic_leak_ml": 0.5
+    },
+    "photos": [],
+    "completedOn": "2026-12-31"
+  },
+  "expected": {
+    "result": "pass_with_findings",
+    "highestSeverity": "major",
+    "failedRules": [
+      {
+        "ruleId": "horn_silent",
+        "questionId": "horn_works",
+        "severity": "major",
+        "action": "Repair the horn before use"
+      },
+      {
+        "ruleId": "battery_low",
+        "questionId": "battery_pct",
+        "severity": "minor",
+        "action": "Charge before the next shift"
+      },
+      {
+        "ruleId": "leak_found",
+        "questionId": "hydraulic_leak_ml",
+        "severity": "major",
+        "action": "Find and fix the hydraulic leak"
+      }
+    ],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 3,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-01-02"
+  }
+}

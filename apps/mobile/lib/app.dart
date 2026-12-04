@@ -2,6 +2,9 @@ import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'inspections/assignments_page.dart';
+import 'inspections/scan_page.dart';
+
 /// Root widget of the technician app.
 class FieldProofMobileApp extends StatelessWidget {
   const FieldProofMobileApp({super.key});
@@ -91,17 +94,10 @@ class _MobileShellState extends State<MobileShell> {
     return Scaffold(
       appBar: appBar,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(area.label, style: textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              Text(area.description, style: textTheme.bodyLarge),
-            ],
-          ),
-        ),
+        child: switch (area) {
+          MobileArea.assignments => AssignmentsPage(session: session),
+          MobileArea.scan => ScanPage(session: session),
+        },
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: areas.indexOf(area),
