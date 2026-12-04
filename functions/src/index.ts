@@ -4,6 +4,11 @@ import { onCall } from "firebase-functions/v2/https";
 import { adminClaimsStore } from "./claims/adminStore.js";
 import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
 import { buildHealth } from "./health.js";
+import { adminTemplateStore } from "./templates/adminStore.js";
+import {
+  publishTemplateVersion as publishTemplateVersionHandler,
+  type TemplateStore,
+} from "./templates/publishTemplateVersion.js";
 
 // Every function runs in one EU region and is capped so a bug or abuse cannot
 // scale costs without limit.
@@ -19,4 +24,11 @@ let claimsStore: UserClaimsStore | undefined;
 /** Admin-only: sets a user's `org_id` and `role` custom claims. */
 export const setUserRole = onCall((request) =>
   setUserRoleHandler(request, (claimsStore ??= adminClaimsStore())),
+);
+
+let templateStore: TemplateStore | undefined;
+
+/** Admin-only: validates and publishes the next immutable version of a checklist template. */
+export const publishTemplateVersion = onCall((request) =>
+  publishTemplateVersionHandler(request, (templateStore ??= adminTemplateStore())),
 );

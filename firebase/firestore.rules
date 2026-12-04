@@ -112,6 +112,22 @@ service cloud.firestore {
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastInspectionAt']);
         allow delete: if isAdmin(orgId);
       }
+
+      // --- Checklist templates -------------------------------------------------
+
+      // Published template versions are immutable and validated by the
+      // authoritative scoring engine, so every write goes through the
+      // admin-only `publishTemplateVersion` callable. Technicians read them to
+      // run inspections; client viewers see results in reports only.
+      match /templates/{templateId} {
+        allow read: if isStaff(orgId);
+        allow write: if false;
+
+        match /versions/{version} {
+          allow read: if isStaff(orgId);
+          allow write: if false;
+        }
+      }
     }
 
     // Everything else, including any path added later without a rule.

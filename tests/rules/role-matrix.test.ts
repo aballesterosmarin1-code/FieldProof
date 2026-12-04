@@ -79,7 +79,21 @@ const acmeSite = firstOf(seed.sites, "acme");
 const acmeAsset = firstOf(seed.assets, "acme");
 const globexSite = firstOf(seed.sites, "globex");
 const globexAsset = firstOf(seed.assets, "globex");
-const baseDocs = [...seed.orgs, acmeSite, acmeAsset, globexSite, globexAsset];
+const ACME_TEMPLATE = `${ACME}/templates/extinguisher-quarterly`;
+const templateVersion = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../../fixtures/scoring-golden/templates/extinguisher-quarterly-v1.json"), "utf8"),
+) as Record<string, unknown>;
+const templateHead = { title: templateVersion["title"], assetType: templateVersion["assetType"], latestVersion: 1 };
+const baseDocs = [
+  ...seed.orgs,
+  acmeSite,
+  acmeAsset,
+  globexSite,
+  globexAsset,
+  // As `publishTemplateVersion` stores them.
+  { path: ACME_TEMPLATE, data: templateHead },
+  { path: `${ACME_TEMPLATE}/versions/1`, data: { ...templateVersion, publishedBy: "u-admin" } },
+];
 
 const siteId = (path: string) => path.split("/").pop()!;
 const ACME_SITE_ID = siteId(acmeSite.path);
@@ -135,10 +149,23 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => updateDoc(doc(db, acmeAsset.path), { lastInspectionAt: Timestamp.now() }),
   ],
   "Delete an asset": [(db) => deleteDoc(doc(db, acmeAsset.path))],
+  "Read and list templates and their versions": [
+    (db) => getDoc(doc(db, ACME_TEMPLATE)),
+    (db) => getDocs(collection(db, `${ACME}/templates`)),
+    (db) => getDoc(doc(db, `${ACME_TEMPLATE}/versions/1`)),
+    (db) => getDocs(collection(db, `${ACME_TEMPLATE}/versions`)),
+  ],
+  "Create, change or delete a template or version": [
+    (db) => setDoc(doc(db, `${ACME}/templates/forklift-daily`), templateHead),
+    (db) => updateDoc(doc(db, ACME_TEMPLATE), { latestVersion: 2 }),
+    (db) => deleteDoc(doc(db, ACME_TEMPLATE)),
+    (db) => setDoc(doc(db, `${ACME_TEMPLATE}/versions/2`), { ...templateVersion, version: 2 }),
+    (db) => updateDoc(doc(db, `${ACME_TEMPLATE}/versions/1`), { title: "Edited after publishing" }),
+    (db) => deleteDoc(doc(db, `${ACME_TEMPLATE}/versions/1`)),
+  ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),
     (db) => getDoc(doc(db, `${ACME}/inspections/i1`)),
-    (db) => setDoc(doc(db, `${ACME}/templates/t1`), { name: "Quarterly extinguisher check" }),
     (db) => getDoc(doc(db, `${ACME}/members/u1`)),
   ],
 };

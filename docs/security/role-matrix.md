@@ -1,6 +1,6 @@
 # Role matrix
 
-Who can do what in FieldProof today (end of week 2). Access comes only from two custom claims on the Firebase ID token, `org_id` and `role`, which only the `setUserRole` callable (or the one-off bootstrap of an org's first admin) can set. See the [threat model](threat-model.md) for why the boundaries are drawn this way.
+Who can do what in FieldProof today (week 3). Access comes only from two custom claims on the Firebase ID token, `org_id` and `role`, which only the `setUserRole` callable (or the one-off bootstrap of an org's first admin) can set. See the [threat model](threat-model.md) for why the boundaries are drawn this way.
 
 Roles (wire names, identical in `fieldproof_core`, `functions/src/claims/roles.ts` and `firebase/firestore.rules`):
 
@@ -37,6 +37,8 @@ This table is executable: `tests/rules/role-matrix.test.ts` reads it and checks 
 | Use the serial number as QR token | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Set `lastInspectionAt` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Delete an asset | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Read and list templates and their versions | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Create, change or delete a template or version | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Read or write any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 <!-- role-matrix:firestore:end -->
 
@@ -45,6 +47,7 @@ Notes:
 - Client viewers get no site or asset access yet. They will read approved reports for their own client's sites only (`clientId`), which arrive with the client viewer (roadmap week 7).
 - `lastInspectionAt` is written by Cloud Functions (Admin SDK, not subject to rules) when an inspection is approved.
 - Orgs are created by functions; there is no client path to create one.
+- Templates and their versions are written only by the `publishTemplateVersion` callable, so even admins cannot change a published version from a client. See [the rule language](../templates/rule-language.md).
 
 ## Cloud Storage
 
@@ -59,8 +62,9 @@ Callables check the caller's verified token themselves; rules do not apply to th
 | `health` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `setUserRole` for a user in own org or without an org | ❌ | ❌ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
 | `setUserRole` on oneself | ❌ | ❌ | ❌ | ❌ (`failed-precondition`) | ❌ | ❌ | ❌ |
+| `publishTemplateVersion` (always into the caller's org) | ❌ | ❌ | ❌ | ✅ | ✅ (own org only) | ❌ | ❌ |
 
-`setUserRole` never takes an org from the payload: the target is always moved into the caller's org. Users of another org get the same `not-found` as unknown UIDs. Covered by `functions/test/setUserRole.test.ts` and, against the Auth emulator, `npm run test:auth`.
+`setUserRole` never takes an org from the payload: the target is always moved into the caller's org. Users of another org get the same `not-found` as unknown UIDs. Covered by `functions/test/setUserRole.test.ts` and, against the Auth emulator, `npm run test:auth`. `publishTemplateVersion` likewise takes the org from the token, so an admin of another org can only publish into their own org; it is covered by `functions/test/publishTemplateVersion.test.ts`.
 
 ## App navigation
 

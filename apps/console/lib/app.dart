@@ -2,6 +2,8 @@ import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'templates/templates_page.dart';
+
 /// Root widget of the web console for supervisors, admins and client viewers.
 class FieldProofConsoleApp extends StatelessWidget {
   const FieldProofConsoleApp({super.key});
@@ -66,7 +68,10 @@ class _ConsoleShellState extends State<ConsoleShell> {
     }
 
     final area = areas[_selected.clamp(0, areas.length - 1)];
-    final content = ConsoleAreaPage(area: area, session: session);
+    final content = switch (area) {
+      ConsoleArea.templates => TemplatesPage(session: session),
+      _ => ConsoleAreaPage(area: area, session: session),
+    };
 
     // A rail needs at least two destinations; one area is shown on its own.
     if (areas.length == 1) {
@@ -105,8 +110,8 @@ class _ConsoleShellState extends State<ConsoleShell> {
   };
 }
 
-/// Content of one console area. The areas are filled in by later milestones;
-/// until then each page states what it will hold.
+/// Placeholder for console areas filled in by later milestones: states what
+/// the area will hold.
 class ConsoleAreaPage extends StatelessWidget {
   const ConsoleAreaPage({super.key, required this.area, required this.session});
 

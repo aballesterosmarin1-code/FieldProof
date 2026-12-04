@@ -7,11 +7,12 @@ import { claims, startRulesEnv } from "./env.js";
 let env: RulesTestEnvironment;
 
 // Paths without a rule yet (orgs, sites and assets are covered in
-// org-access.test.ts). Until each gets its own rule, all are closed.
+// org-access.test.ts, templates and their versions in role-matrix.test.ts).
+// Until each gets its own rule, all are closed.
 const paths = [
   "orgs/acme/inspections/insp-1",
   "orgs/acme/inspections/insp-1/events/01JF0000000000000000000000",
-  "orgs/acme/templates/tpl-1",
+  "orgs/acme/templates/tpl-1/drafts/draft-1",
   "orgs/acme/audit/evt-1",
   "users/tech-1",
   "anything/else",
