@@ -1,0 +1,20 @@
+{
+  "name": "extra-input-field",
+  "description": "Unknown input fields are refused.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03",
+    "orgId": "acme"
+  },
+  "expectedError": "invalid_input"
+}

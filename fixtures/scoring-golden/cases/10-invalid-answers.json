@@ -1,0 +1,58 @@
+{
+  "name": "invalid-answers",
+  "description": "Out-of-range number, wrong type, blank text and an unknown question are ignored and listed in question ID order.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": "true",
+      "pressure_bar": 31,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true,
+      "remarks": "   ",
+      "colour": "red"
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "incomplete",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [
+      "blocked_access",
+      "low_pressure",
+      "high_pressure"
+    ],
+    "missingRequired": [
+      "accessible",
+      "pressure_bar"
+    ],
+    "missingPhotos": [],
+    "invalidAnswers": [
+      {
+        "questionId": "accessible",
+        "reason": "invalid_value"
+      },
+      {
+        "questionId": "colour",
+        "reason": "unknown_question"
+      },
+      {
+        "questionId": "pressure_bar",
+        "reason": "invalid_value"
+      },
+      {
+        "questionId": "remarks",
+        "reason": "invalid_value"
+      }
+    ],
+    "score": {
+      "passed": 3,
+      "evaluated": 3
+    },
+    "reinspectionDue": null
+  }
+}

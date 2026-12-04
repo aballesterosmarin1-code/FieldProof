@@ -1,0 +1,15 @@
+{
+  "name": "answers-not-object",
+  "description": "answers must be an object keyed by question ID.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": [
+      true
+    ],
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expectedError": "invalid_input"
+}

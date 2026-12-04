@@ -1,0 +1,32 @@
+{
+  "name": "all-pass",
+  "description": "Every answer within limits: pass, next check after the pass interval (90 days).",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 6,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-03-03"
+  }
+}

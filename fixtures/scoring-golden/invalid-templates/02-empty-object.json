@@ -1,0 +1,39 @@
+{
+  "name": "empty-object",
+  "description": "Every top-level field is required.",
+  "template": {},
+  "expectedIssues": [
+    {
+      "code": "missing_field",
+      "path": "assetType"
+    },
+    {
+      "code": "missing_field",
+      "path": "questions"
+    },
+    {
+      "code": "missing_field",
+      "path": "reinspectionDays"
+    },
+    {
+      "code": "missing_field",
+      "path": "requiredPhotos"
+    },
+    {
+      "code": "missing_field",
+      "path": "rules"
+    },
+    {
+      "code": "missing_field",
+      "path": "templateId"
+    },
+    {
+      "code": "missing_field",
+      "path": "title"
+    },
+    {
+      "code": "missing_field",
+      "path": "version"
+    }
+  ]
+}

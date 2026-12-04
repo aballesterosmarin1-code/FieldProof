@@ -1,0 +1,39 @@
+{
+  "name": "above-upper-bound",
+  "description": "18.5 bar is above the gt 18 limit.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 18.5,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass_with_findings",
+    "highestSeverity": "major",
+    "failedRules": [
+      {
+        "ruleId": "high_pressure",
+        "questionId": "pressure_bar",
+        "severity": "major",
+        "action": "Have the cylinder checked by the supplier"
+      }
+    ],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 5,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-01-02"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "minor-only",
+  "description": "Only a minor finding: passes with findings, 60-day interval.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": false
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass_with_findings",
+    "highestSeverity": "minor",
+    "failedRules": [
+      {
+        "ruleId": "label_unreadable",
+        "questionId": "label_readable",
+        "severity": "minor",
+        "action": "Replace the instruction label"
+      }
+    ],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 5,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-02-01"
+  }
+}

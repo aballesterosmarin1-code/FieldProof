@@ -1,0 +1,19 @@
+{
+  "name": "photo-not-string",
+  "description": "photos must contain question IDs.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      1
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expectedError": "invalid_input"
+}

@@ -1,0 +1,239 @@
+{
+  "name": "many-problems",
+  "description": "Every problem is reported at once, with stable codes and paths.",
+  "template": {
+    "templateId": "Bad_ID",
+    "version": 1.5,
+    "title": "  ",
+    "assetType": "elevator",
+    "questions": [
+      {
+        "id": "door_ok",
+        "type": "yes_no",
+        "prompt": "Does the door close fully?",
+        "required": true
+      },
+      {
+        "id": "door_ok",
+        "type": "yes_no",
+        "prompt": "Again",
+        "required": true
+      },
+      {
+        "id": "speed",
+        "type": "number",
+        "prompt": "Rated speed",
+        "required": true,
+        "min": 5,
+        "max": 2,
+        "options": []
+      },
+      {
+        "id": "cab",
+        "type": "choice",
+        "prompt": "Cab condition",
+        "required": "yes",
+        "options": [
+          {
+            "id": "clean",
+            "label": "Clean"
+          }
+        ]
+      },
+      {
+        "id": "mood",
+        "type": "emoji",
+        "prompt": "Mood",
+        "required": false
+      },
+      {
+        "id": "notes",
+        "type": "text",
+        "prompt": "Notes",
+        "required": false
+      }
+    ],
+    "rules": [
+      {
+        "id": "door_lt",
+        "when": {
+          "questionId": "door_ok",
+          "operator": "lt",
+          "value": 1
+        },
+        "severity": "major",
+        "action": "Fix the door"
+      },
+      {
+        "id": "cab_dirty",
+        "when": {
+          "questionId": "cab",
+          "operator": "in",
+          "value": [
+            "dirty",
+            "clean",
+            "clean"
+          ]
+        },
+        "severity": "minor",
+        "action": "Clean the cab"
+      },
+      {
+        "id": "mood_bad",
+        "when": {
+          "questionId": "mood",
+          "operator": "eq",
+          "value": "sad"
+        },
+        "severity": "minor",
+        "action": "Ask"
+      },
+      {
+        "id": "notes_rule",
+        "when": {
+          "questionId": "notes",
+          "operator": "eq",
+          "value": "x"
+        },
+        "severity": "urgent",
+        "action": "Read the notes"
+      },
+      {
+        "id": "door_value",
+        "when": {
+          "questionId": "door_ok",
+          "operator": "eq",
+          "value": "no"
+        },
+        "severity": "major",
+        "action": "Fix the door"
+      },
+      {
+        "id": "door_lt",
+        "when": {
+          "questionId": "speed",
+          "operator": "gte",
+          "value": 3
+        },
+        "severity": "critical",
+        "action": "Stop the lift"
+      },
+      {
+        "id": "speed_bad",
+        "when": {
+          "questionId": "speed",
+          "operator": "approx",
+          "value": 3
+        },
+        "severity": "major",
+        "action": ""
+      }
+    ],
+    "requiredPhotos": [
+      "cab",
+      "ghost",
+      "cab"
+    ],
+    "reinspectionDays": {
+      "pass": 30,
+      "minor": 60,
+      "major": 7,
+      "critical": 1
+    },
+    "owner": "x"
+  },
+  "expectedIssues": [
+    {
+      "code": "unknown_field",
+      "path": "owner"
+    },
+    {
+      "code": "duplicate_id",
+      "path": "questions[1].id"
+    },
+    {
+      "code": "invalid_bounds",
+      "path": "questions[2]"
+    },
+    {
+      "code": "unknown_field",
+      "path": "questions[2].options"
+    },
+    {
+      "code": "too_few",
+      "path": "questions[3].options"
+    },
+    {
+      "code": "invalid_type",
+      "path": "questions[3].required"
+    },
+    {
+      "code": "unknown_question_type",
+      "path": "questions[4].type"
+    },
+    {
+      "code": "days_out_of_order",
+      "path": "reinspectionDays"
+    },
+    {
+      "code": "unknown_question",
+      "path": "requiredPhotos[1]"
+    },
+    {
+      "code": "duplicate_id",
+      "path": "requiredPhotos[2]"
+    },
+    {
+      "code": "operator_not_allowed",
+      "path": "rules[0].when.operator"
+    },
+    {
+      "code": "unknown_option",
+      "path": "rules[1].when.value[0]"
+    },
+    {
+      "code": "duplicate_id",
+      "path": "rules[1].when.value[2]"
+    },
+    {
+      "code": "unknown_question",
+      "path": "rules[2].when.questionId"
+    },
+    {
+      "code": "unknown_severity",
+      "path": "rules[3].severity"
+    },
+    {
+      "code": "operator_not_allowed",
+      "path": "rules[3].when.operator"
+    },
+    {
+      "code": "invalid_value",
+      "path": "rules[4].when.value"
+    },
+    {
+      "code": "duplicate_id",
+      "path": "rules[5].id"
+    },
+    {
+      "code": "invalid_text",
+      "path": "rules[6].action"
+    },
+    {
+      "code": "unknown_operator",
+      "path": "rules[6].when.operator"
+    },
+    {
+      "code": "invalid_id",
+      "path": "templateId"
+    },
+    {
+      "code": "invalid_text",
+      "path": "title"
+    },
+    {
+      "code": "invalid_version",
+      "path": "version"
+    }
+  ]
+}

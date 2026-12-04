@@ -1,0 +1,45 @@
+{
+  "name": "two-major-failures",
+  "description": "Demo scenario: blocked access and a damaged seal are two major failures; re-inspection in 30 days.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": false,
+      "pressure_bar": 12,
+      "seal_condition": "damaged",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass_with_findings",
+    "highestSeverity": "major",
+    "failedRules": [
+      {
+        "ruleId": "blocked_access",
+        "questionId": "accessible",
+        "severity": "major",
+        "action": "Clear the access path"
+      },
+      {
+        "ruleId": "seal_broken",
+        "questionId": "seal_condition",
+        "severity": "major",
+        "action": "Inspect contents and replace the seal"
+      }
+    ],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 4,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-01-02"
+  }
+}

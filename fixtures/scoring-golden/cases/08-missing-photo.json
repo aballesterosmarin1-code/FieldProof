@@ -1,0 +1,32 @@
+{
+  "name": "missing-photo",
+  "description": "All answers fine but the required seal photo is missing.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "incomplete",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [
+      "seal_condition"
+    ],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 6,
+      "evaluated": 6
+    },
+    "reinspectionDue": null
+  }
+}

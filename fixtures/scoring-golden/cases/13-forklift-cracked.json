@@ -1,0 +1,44 @@
+{
+  "name": "forklift-cracked",
+  "description": "Cracked forks match both a not_in rule and a critical eq rule; empty optional answers skip their rules.",
+  "template": "forklift-daily-v2",
+  "input": {
+    "answers": {
+      "fork_wear": "cracked",
+      "horn_works": true
+    },
+    "photos": [],
+    "completedOn": "2028-02-20"
+  },
+  "expected": {
+    "result": "fail",
+    "highestSeverity": "critical",
+    "failedRules": [
+      {
+        "ruleId": "forks_not_ok",
+        "questionId": "fork_wear",
+        "severity": "major",
+        "action": "Tag out and have the forks assessed"
+      },
+      {
+        "ruleId": "forks_cracked",
+        "questionId": "fork_wear",
+        "severity": "critical",
+        "action": "Remove from service"
+      }
+    ],
+    "skippedRules": [
+      "battery_low",
+      "leak_found",
+      "battery_exact_zero"
+    ],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 1,
+      "evaluated": 3
+    },
+    "reinspectionDue": "2028-02-21"
+  }
+}

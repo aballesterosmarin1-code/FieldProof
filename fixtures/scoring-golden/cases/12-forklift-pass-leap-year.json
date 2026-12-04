@@ -1,0 +1,29 @@
+{
+  "name": "forklift-pass-leap-year",
+  "description": "Forklift passes; 14 days after 20 Feb 2028 crosses 29 Feb.",
+  "template": "forklift-daily-v2",
+  "input": {
+    "answers": {
+      "fork_wear": "none",
+      "horn_works": true,
+      "battery_pct": 80,
+      "hydraulic_leak_ml": 0
+    },
+    "photos": [],
+    "completedOn": "2028-02-20"
+  },
+  "expected": {
+    "result": "pass",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 6,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2028-03-05"
+  }
+}

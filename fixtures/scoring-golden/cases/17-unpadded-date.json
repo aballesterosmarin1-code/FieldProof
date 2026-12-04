@@ -1,0 +1,19 @@
+{
+  "name": "unpadded-date",
+  "description": "Dates must be zero-padded YYYY-MM-DD.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-3"
+  },
+  "expectedError": "invalid_completed_on"
+}

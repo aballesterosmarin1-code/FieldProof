@@ -9,4 +9,7 @@ export 'src/inspection_status.dart';
 export 'src/navigation.dart';
 export 'src/role.dart';
 export 'src/session.dart';
+export 'src/templates/checklist_template.dart';
+export 'src/templates/scoring.dart';
+export 'src/templates/template_validation.dart';
 export 'src/wire_enum.dart';

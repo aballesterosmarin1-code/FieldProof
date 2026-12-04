@@ -1,0 +1,36 @@
+{
+  "name": "optional-unanswered",
+  "description": "A null answer is unanswered: the optional label rule is skipped, free text is never scored, and unknown photo IDs are ignored.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 12,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": null,
+      "remarks": "Mounted next to stairwell B"
+    },
+    "photos": [
+      "seal_condition",
+      "accessible"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [
+      "label_unreadable"
+    ],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 5,
+      "evaluated": 5
+    },
+    "reinspectionDue": "2027-03-03"
+  }
+}

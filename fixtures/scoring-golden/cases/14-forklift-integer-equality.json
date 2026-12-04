@@ -1,0 +1,49 @@
+{
+  "name": "forklift-integer-equality",
+  "description": "0.0 equals 0 in both engines; heavy wear is not in the allowed list.",
+  "template": "forklift-daily-v2",
+  "input": {
+    "answers": {
+      "fork_wear": "heavy",
+      "horn_works": true,
+      "battery_pct": 0.0
+    },
+    "photos": [],
+    "completedOn": "2028-02-20"
+  },
+  "expected": {
+    "result": "pass_with_findings",
+    "highestSeverity": "major",
+    "failedRules": [
+      {
+        "ruleId": "forks_not_ok",
+        "questionId": "fork_wear",
+        "severity": "major",
+        "action": "Tag out and have the forks assessed"
+      },
+      {
+        "ruleId": "battery_low",
+        "questionId": "battery_pct",
+        "severity": "minor",
+        "action": "Charge before the next shift"
+      },
+      {
+        "ruleId": "battery_exact_zero",
+        "questionId": "battery_pct",
+        "severity": "major",
+        "action": "Check the charger and battery connector"
+      }
+    ],
+    "skippedRules": [
+      "leak_found"
+    ],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 2,
+      "evaluated": 5
+    },
+    "reinspectionDue": "2028-02-22"
+  }
+}

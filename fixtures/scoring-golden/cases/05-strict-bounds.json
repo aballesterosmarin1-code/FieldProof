@@ -1,0 +1,32 @@
+{
+  "name": "strict-bounds",
+  "description": "lt 8 and gt 18 are strict: exactly 8 bar passes.",
+  "template": "extinguisher-quarterly-v1",
+  "input": {
+    "answers": {
+      "accessible": true,
+      "pressure_bar": 8,
+      "seal_condition": "intact",
+      "hose_ok": true,
+      "label_readable": true
+    },
+    "photos": [
+      "seal_condition"
+    ],
+    "completedOn": "2026-12-03"
+  },
+  "expected": {
+    "result": "pass",
+    "highestSeverity": null,
+    "failedRules": [],
+    "skippedRules": [],
+    "missingRequired": [],
+    "missingPhotos": [],
+    "invalidAnswers": [],
+    "score": {
+      "passed": 6,
+      "evaluated": 6
+    },
+    "reinspectionDue": "2027-03-03"
+  }
+}
