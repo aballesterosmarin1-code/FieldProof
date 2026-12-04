@@ -1,6 +1,6 @@
 # Assignments, QR lookup and the checklist runner
 
-How an inspection gets to a technician and how their answers are recorded. The server fold that turns events into inspection state comes next; see the sync protocol in the plan.
+How an inspection gets to a technician, how their answers are recorded and how the server folds them into the inspection.
 
 ## Assigning: `assignInspection`
 
@@ -61,9 +61,34 @@ The rules let only an assigned technician create events, only while the inspecti
 
 A signature is stored as text: points on a 0–1000 grid, `x,y` separated by spaces, strokes by `;` (`Signature` in `fieldproof_core`). Fewer than 10 points counts as a tap and is not saved; long signatures are thinned to fit the 20,000-character limit.
 
+## Folding: `onEventCreated`
+
+Every new event triggers `onEventCreated` (`functions/src/fold/`), which rebuilds the inspection from **all** of its events in one Firestore transaction. Nothing is applied incrementally, so the result depends only on the log:
+
+- **Order:** server order, `receivedAt` then event ID. Device clocks (`clientCreatedAt`) never matter.
+- **Revision:** each event raises it by one, so `revision` is the number of events in the log. It only grows, which keeps the rules' `baseRevision <= revision` check valid.
+- **Answers:** only assignees' events count. An answer must name a question of the inspection's template version and be valid for it (type, options, bounds, length); the last valid answer wins. Each folded answer records its `eventId`, `authorUid` and the `revision` it was applied at.
+- **Notes and signatures:** checked as the rules do; `noteCount` and the latest valid `signature` are stored.
+- **Ignored events** stay in the log and are listed in `fold.ignoredEvents` with a reason: `malformed`, `not_assignee` (for example a technician who was removed), `unknown_question`, `invalid_value` or `unsupported_type` (photo references and submission are folded with their own milestones).
+- **Status:** an open inspection becomes `in_progress` with its first accepted event. Submitted and approved inspections keep their status.
+- **Preview score:** `result`, `score` and the full `scoring` come from the authoritative TypeScript engine. Until submission, the completion date is the org-local date (the org's `timezone`, UTC if unset) of the last accepted event; it sets the preview re-inspection date. Required photos stay missing until photos are folded.
+
+| Field | Written by the fold |
+|---|---|
+| `status`, `revision` | As above |
+| `answers` | `{<questionId>: {value, eventId, authorUid, revision}}` |
+| `noteCount`, `signature` | Count of valid notes; `{eventId, authorUid, revision}` or null |
+| `result`, `score`, `scoring` | Preview result; null while no event was accepted |
+| `fold` | `{version, digest, eventCount, lastEventId, ignoredEvents, foldedAt}` |
+
+**At-least-once delivery.** Triggers can be redelivered, arrive out of order or run at the same time. Each fold reads the whole log inside its transaction, so a fold that loses a race retries with the newer log and the last one to commit has seen every event. The fold's SHA-256 `digest` covers everything it writes (plus `fold.version`); when it equals the stored digest, nothing is written, so a redelivered trigger changes neither the revision nor `foldedAt`. Logs carry IDs and the outcome only, never answer or note text.
+
+Conflicting answers from two technicians are not detected yet: until then the later answer in server order wins, as it does on the device.
+
 ## Tests
 
 - `packages/fieldproof_core/test/inspections_test.dart`: ULIDs, signature encoding, QR parsing, inspection ordering, event drafts and the runner's local fold.
 - `apps/mobile/test/inspections_test.dart`: assignment list, QR lookup, runner writes for each question type, notes, signature, read-only and refused writes.
 - `functions/test/assignInspection.test.ts`: roles, org isolation, assignees, templates, deadlines, idempotency.
+- `functions/test/foldEvents.test.ts`: server order, any read order giving the same state and digest, last valid answer wins, ignored events, notes and signatures, status, preview score in the org's timezone, redelivered and out-of-order triggers writing nothing.
 - `tests/rules/inspections.test.ts` and the role matrix: who reads inspections and events, and which events are accepted.

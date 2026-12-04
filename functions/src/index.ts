@@ -1,8 +1,11 @@
-import { setGlobalOptions } from "firebase-functions/v2";
+import { logger, setGlobalOptions } from "firebase-functions/v2";
+import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
 
 import { adminClaimsStore } from "./claims/adminStore.js";
 import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
+import { adminFoldStore } from "./fold/adminStore.js";
+import { foldInspection, type FoldStore } from "./fold/foldInspection.js";
 import { buildHealth } from "./health.js";
 import { adminAssignmentStore } from "./inspections/adminStore.js";
 import {
@@ -43,4 +46,23 @@ let assignmentStore: AssignmentStore | undefined;
 /** Supervisors and admins: creates an inspection and assigns it to technicians. Idempotent per key. */
 export const assignInspection = onCall((request) =>
   assignInspectionHandler(request, (assignmentStore ??= adminAssignmentStore())),
+);
+
+let foldStore: FoldStore | undefined;
+
+/**
+ * Rebuilds an inspection's state from all of its events whenever one is
+ * created. At-least-once delivery is fine: the fold is recomputed from the
+ * whole log and writes nothing when the result is unchanged.
+ */
+export const onEventCreated = onDocumentCreated(
+  "orgs/{orgId}/inspections/{inspectionId}/events/{eventId}",
+  async (event) => {
+    const { orgId, inspectionId, eventId } = event.params;
+    const result = await foldInspection((foldStore ??= adminFoldStore()), orgId, inspectionId);
+    // IDs and outcome only: event values may contain personal notes.
+    const entry = { orgId, inspectionId, eventId, ...result };
+    if (result.outcome === "folded" || result.outcome === "unchanged") logger.info("fold", entry);
+    else logger.warn("fold skipped", entry);
+  },
 );

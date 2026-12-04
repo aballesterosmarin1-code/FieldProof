@@ -1,12 +1,12 @@
-import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 
+import { ensureAdminApp } from "../adminApp.js";
 import type { AssignmentStore } from "./assignInspection.js";
 
 /** `AssignmentStore` backed by Firebase Auth and Firestore through the Admin SDK. */
 export function adminAssignmentStore(): AssignmentStore {
-  if (getApps().length === 0) initializeApp();
+  ensureAdminApp();
   const db = getFirestore();
   const auth = getAuth();
   return {

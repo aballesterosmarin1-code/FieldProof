@@ -76,8 +76,8 @@ final class Inspection {
   /// Deadline, as an instant.
   final DateTime dueAt;
 
-  /// Server revision: how many event batches the server has folded. Sent
-  /// back as `baseRevision` on every event.
+  /// Server revision: how many events the server has folded. Sent back as
+  /// `baseRevision` on every event.
   final int revision;
 
   bool isAssignedTo(String uid) => assignees.contains(uid);

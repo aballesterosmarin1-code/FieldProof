@@ -1,6 +1,6 @@
-import { getApps, initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 
+import { ensureAdminApp } from "../adminApp.js";
 import type { TemplateVersion } from "../scoring/template.js";
 import type { TemplateHead, TemplateStore } from "./publishTemplateVersion.js";
 
@@ -9,7 +9,7 @@ const SERVER_FIELDS = ["publishedAt", "publishedBy"];
 
 /** `TemplateStore` backed by Firestore through the Admin SDK. */
 export function adminTemplateStore(): TemplateStore {
-  if (getApps().length === 0) initializeApp();
+  ensureAdminApp();
   const db = getFirestore();
   return {
     transaction(orgId, templateId, fn) {
