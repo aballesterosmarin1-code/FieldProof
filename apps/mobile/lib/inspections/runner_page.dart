@@ -4,6 +4,7 @@ import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../sync/sync_queue.dart';
 import 'inspection_repository.dart';
 import 'labels.dart';
 import 'signature_pad.dart';
@@ -63,25 +64,23 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
     unawaited(_append(draft));
   }
 
-  /// Completes once the server has the event (newly stored or confirmed as
-  /// already stored); only a refusal changes what the runner shows.
+  /// Queues the event on the device and sends it. Only a refusal changes
+  /// what the runner shows; a write that waits for the connection stays in
+  /// the queue (and survives a restart) until the server has it.
   Future<void> _append(InspectionEventDraft draft) async {
-    try {
-      await ref
-          .read(inspectionRepositoryProvider)
-          .appendEvent(_orgId, widget.inspection.id, draft);
-    } on Object {
-      if (!mounted) return;
-      setState(() => _local.remove(draft.id));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'The server refused this change. The inspection may have '
-            'been submitted or reassigned.',
-          ),
+    final result = await ref
+        .read(syncQueueProvider.notifier)
+        .submit(_orgId, widget.inspection.id, draft);
+    if (result != QueuedWriteResult.refused || !mounted) return;
+    setState(() => _local.remove(draft.id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'The server refused this change. The inspection may have '
+          'been submitted or reassigned. See Sync status for details.',
         ),
-      );
-    }
+      ),
+    );
   }
 
   /// Builds an event and writes it; shows why if it is not valid.

@@ -173,6 +173,67 @@ final class InspectionEventDraft {
     'clientCreatedAt': clientCreatedAt,
   };
 
+  /// The draft as JSON for the device's local queue, so a write can be sent
+  /// again after the app restarts. [fromJson] restores an identical draft
+  /// (same ID and [toFields]), which keeps the replay idempotent.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'type': type.wireName,
+    if (questionId != null) 'questionId': questionId,
+    'value': value,
+    'authorUid': authorUid,
+    'deviceId': deviceId,
+    'baseRevision': baseRevision,
+    'clientCreatedAt': clientCreatedAt.toIso8601String(),
+  };
+
+  /// Reads a draft written by [toJson]. Throws [FormatException] for
+  /// anything else (another app version's queue, a damaged row).
+  factory InspectionEventDraft.fromJson(Map<String, Object?> json) {
+    final id = json['id'];
+    final type = json['type'];
+    final questionId = json['questionId'];
+    final value = json['value'];
+    final authorUid = json['authorUid'];
+    final deviceId = json['deviceId'];
+    final baseRevision = json['baseRevision'];
+    final created = json['clientCreatedAt'];
+    if (id is! String ||
+        !ulidPattern.hasMatch(id) ||
+        type is! String ||
+        (questionId != null && questionId is! String) ||
+        value == null ||
+        (value is! String && value is! num && value is! bool) ||
+        authorUid is! String ||
+        authorUid.isEmpty ||
+        deviceId is! String ||
+        deviceId.isEmpty ||
+        baseRevision is! int ||
+        baseRevision < 0 ||
+        created is! String) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    final parsedType = EventType.fromWire(type);
+    if (!deviceEventTypes.contains(parsedType) ||
+        (parsedType.requiresQuestion && questionId == null)) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    final createdAt = DateTime.tryParse(created);
+    if (createdAt == null || !createdAt.isUtc) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    return InspectionEventDraft._(
+      id: id,
+      type: parsedType,
+      questionId: questionId as String?,
+      value: value,
+      authorUid: authorUid,
+      deviceId: deviceId,
+      baseRevision: baseRevision,
+      clientCreatedAt: createdAt,
+    );
+  }
+
   /// This draft as the runner sees it before the server has received it.
   StoredEvent toPending() => StoredEvent(
     id: id,

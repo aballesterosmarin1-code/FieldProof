@@ -3,6 +3,7 @@ import 'package:fieldproof_mobile/inspections/assignments_page.dart';
 import 'package:fieldproof_mobile/inspections/inspection_repository.dart';
 import 'package:fieldproof_mobile/inspections/runner_page.dart';
 import 'package:fieldproof_mobile/inspections/scan_page.dart';
+import 'package:fieldproof_mobile/sync/sync_queue.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,7 +32,9 @@ Future<void> pump(
       overrides: [
         inspectionRepositoryProvider.overrideWithValue(repo),
         clockProvider.overrideWithValue(() => now),
-        deviceIdProvider.overrideWithValue('dev-test'),
+        syncQueueStoreProvider.overrideWithValue(
+          MemorySyncQueueStore(installId: 'dev-test'),
+        ),
       ],
       child: MaterialApp(home: Scaffold(body: child)),
     ),

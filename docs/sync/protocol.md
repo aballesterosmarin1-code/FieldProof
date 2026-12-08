@@ -80,8 +80,44 @@ set(content + receivedAt=serverTimestamp)
 
 Checked by `tests/rules/inspections.test.ts` ("rewriting events (offline sync)") and the role matrix row "Change, rewrite or delete someone else's event".
 
+## Local queue on the device
+
+Firestore keeps its own queue of offline writes, but the app cannot read it: it cannot list what is still waiting, tell a refusal from a slow network after a restart, or keep a refused change visible. So every event write also goes through the app's queue (`apps/mobile/lib/sync/`).
+
+**Storage.** A SQLite file `sync_queue.sqlite` in the app support directory (`SqliteSyncQueueStore`, schema version in `PRAGMA user_version`, WAL with `synchronous = FULL`). Tables:
+
+| Table | Contents |
+|---|---|
+| `meta` | `install_id` (random `inst-…`, created on first start, used as every event's `deviceId`), `last_confirmed_at` |
+| `pending_writes` | One row per event not yet confirmed: `seq` (insertion order), `event_id` (unique), org, inspection, the draft as JSON (`InspectionEventDraft.toJson`), `state` `waiting`/`refused`, `attempts`, `queued_at`, `last_attempt_at`, `error` |
+
+**Flow** (`SyncQueue`):
+
+```text
+runner → submit(draft)
+  enqueue row (state waiting)          ← committed before anything is sent
+  attempts + 1, appendEvent(draft)     ← one send per row at a time
+    stored / alreadyStored → delete row, set last_confirmed_at
+    EventRefusedException  → state refused (kept until dismissed)
+    other error            → stays waiting, error = exception type
+resume()  (app start, connection back, "Retry now")
+  send every waiting row of the signed-in user, in seq order
+```
+
+- **App killed mid-sync.** The row is on disk before the write starts, so the next start sends it again. If the server already had it, the write ends as `alreadyStored` (see [idempotent writes](#idempotent-writes)); either way exactly one event exists.
+- **Airplane mode.** Firestore holds the write and the send stays in flight; the row stays `waiting`. A resume while a send is in flight does not send it again.
+- **Clock changes.** Queue order is `seq`, never a time. Ages on the status screen are clamped at zero, so a clock set back shows "just now" rather than a negative age. Event IDs stay increasing (`UlidGenerator`).
+- **Shared device.** Rows carry the author; only the signed-in technician's rows are shown or sent. Another account's rows stay until that technician signs in again.
+- **Unreadable rows** (damaged, or from an incompatible app version) are never sent; a newer schema version refuses to open rather than guess.
+
+**Connection.** `watchConnection` reports whether the technician's assignment query is served by the server (`!metadata.isFromCache`). Until Firestore reports, the app assumes offline.
+
+**What the technician sees.** A banner above every mobile screen (offline, waiting, or refused changes; hidden when online with nothing to send), a sync button in the app bar with the number of unsent changes, and the **Sync status** screen: connection, last sync, each waiting change with its age, attempts and last error, **Retry now**, refused changes with **Dismiss**, and the device ID for support.
+
+Checked by `apps/mobile/test/sync_test.dart` (airplane mode, app killed with and without the server having the event, clock set back and forward, refusals, temporary errors, shared device, banner and status screen) and `packages/fieldproof_core/test/sync_queue_test.dart`.
+
 ## Not yet covered
 
-- A stored install ID for `deviceId` and a local queue for photo files and upload state (next step of this milestone).
+- Photo files in the local queue (with the photo pipeline).
 - Conflict detection between devices that answered the same question from different revisions (roadmap week 6).
-- Photo references and submission events.
+- Submission events.

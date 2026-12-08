@@ -3,6 +3,7 @@ import 'package:fieldproof_auth/testing.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:fieldproof_mobile/app.dart';
 import 'package:fieldproof_mobile/inspections/inspection_repository.dart';
+import 'package:fieldproof_mobile/sync/sync_queue.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,7 @@ Future<void> _pumpApp(WidgetTester tester, Session initial) async {
         inspectionRepositoryProvider.overrideWithValue(
           FakeInspectionRepository(),
         ),
+        syncQueueStoreProvider.overrideWithValue(MemorySyncQueueStore()),
       ],
       child: const FieldProofMobileApp(),
     ),
