@@ -52,12 +52,12 @@ Each event is `orgs/{orgId}/inspections/{inspectionId}/events/{ulid}`:
 | `questionId` | Required for answers, optional for notes, absent for signatures |
 | `value` | Answer value (bool, number or 1–2,000 characters), note text (1–2,000), or the signature text |
 | `authorUid` | The caller |
-| `deviceId` | Random per app start for now; a stored install ID comes with the local sync queue |
+| `deviceId` | The app install's ID, created on first start and stored with the [local sync queue](../sync/protocol.md#local-queue-on-the-device) |
 | `baseRevision` | The inspection revision the device last saw; may not exceed the server's |
 | `clientCreatedAt` | Device time, informational only |
 | `receivedAt` | Must equal the server's request time (`serverTimestamp()`) |
 
-The rules let only an assigned technician create events, only while the inspection is `assigned` or `in_progress`, and never change or delete one. IDs are ULIDs from `UlidGenerator`, which keeps a device's IDs in creation order even within a millisecond or when the clock goes back; the server orders by `receivedAt`.
+The rules let only an assigned technician create events, only while the inspection is `assigned` or `in_progress`, and never change or delete one; the author may only rewrite an event identically, to confirm a write whose acknowledgement was lost (see the [offline sync protocol](../sync/protocol.md)). IDs are ULIDs from `UlidGenerator`, which keeps a device's IDs in creation order even within a millisecond or when the clock goes back; the server orders by `receivedAt`.
 
 A signature is stored as text: points on a 0–1000 grid, `x,y` separated by spaces, strokes by `;` (`Signature` in `fieldproof_core`). Fewer than 10 points counts as a tap and is not saved; long signatures are thinned to fit the 20,000-character limit.
 

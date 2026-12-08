@@ -1,7 +1,7 @@
-import 'dart:math';
-
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../sync/sync_queue.dart';
 
 /// What the technician app reads and writes. The Firebase implementation
 /// relies on Firestore's offline cache, so everything here keeps working
@@ -26,13 +26,23 @@ abstract interface class InspectionRepository {
 
   /// Writes [draft] with `receivedAt` = server time. Completes when the
   /// server acknowledged it; offline that waits until the device is back
-  /// online, so callers must not block the UI on it. Throws if the server
-  /// refused the event.
-  Future<void> appendEvent(
+  /// online, so callers must not block the UI on it.
+  ///
+  /// Idempotent (`docs/sync/protocol.md`): writing the same draft again, or
+  /// a replay after a lost acknowledgement, ends in
+  /// [EventWriteOutcome.alreadyStored] with the first receipt time kept.
+  /// Throws [EventRefusedException] if the server refused the event; any
+  /// other error is temporary.
+  Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,
     InspectionEventDraft draft,
   );
+
+  /// Whether the device currently reaches the server: true while the
+  /// technician's assignments come from the server, false while they come
+  /// from the offline cache only.
+  Stream<bool> watchConnection(String orgId, String uid);
 }
 
 /// Overridden in `main.dart` with the Firebase implementation and in tests
@@ -42,13 +52,12 @@ final inspectionRepositoryProvider = Provider<InspectionRepository>(
   name: 'inspectionRepositoryProvider',
 );
 
-/// Identifies this app install in events. Random per app start for now; it
-/// becomes a stored install ID with the local sync queue.
-final deviceIdProvider = Provider<String>((ref) {
-  const alphabet = '0123456789abcdefghjkmnpqrstvwxyz';
-  final random = Random.secure();
-  return 'dev-${List.generate(16, (_) => alphabet[random.nextInt(32)]).join()}';
-}, name: 'deviceIdProvider');
+/// Identifies this app install in events: the install ID stored with the
+/// local sync queue, so it stays the same across restarts.
+final deviceIdProvider = Provider<String>(
+  (ref) => ref.watch(syncQueueStoreProvider).installId,
+  name: 'deviceIdProvider',
+);
 
 /// The clock for deadlines, event times and the preview's completion date.
 final clockProvider = Provider<DateTime Function()>(

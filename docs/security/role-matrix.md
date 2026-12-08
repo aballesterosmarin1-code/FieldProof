@@ -42,6 +42,7 @@ This table is executable: `tests/rules/role-matrix.test.ts` reads it and checks 
 | Read and list all inspections of the org and their events | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Create, change or delete an inspection | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Append an event to an inspection assigned to someone else | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Change, rewrite or delete someone else's event | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Read or write any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 <!-- role-matrix:firestore:end -->
 
@@ -51,7 +52,7 @@ Notes:
 - `lastInspectionAt` is written by Cloud Functions (Admin SDK, not subject to rules) when an inspection is approved.
 - Orgs are created by functions; there is no client path to create one.
 - Inspections are created only by the `assignInspection` callable, and their status, revision, result and score only by functions. A technician reads an inspection, lists it (with an `assignees array-contains <own uid>` filter) and reads its events only while assigned to it.
-- An assigned technician appends `answer`, `note` and `signature` events to an open (`assigned` or `in_progress`) inspection: client ULID as ID, `authorUid` = caller, `receivedAt` = server time, `baseRevision` no newer than the inspection. Events are never changed or deleted. Covered in `tests/rules/inspections.test.ts`; see also [assignments and the runner](../inspections/assignments-and-runner.md).
+- An assigned technician appends `answer`, `note` and `signature` events to an open (`assigned` or `in_progress`) inspection: client ULID as ID, `authorUid` = caller, `receivedAt` = server time, `baseRevision` no newer than the inspection. Events are never changed or deleted. The author may rewrite their own event while assigned (also after submission) only if the rewrite changes nothing, `receivedAt` included; that is how a device confirms a write whose acknowledgement it lost ([sync protocol](../sync/protocol.md)). Covered in `tests/rules/inspections.test.ts`; see also [assignments and the runner](../inspections/assignments-and-runner.md).
 - Templates and their versions are written only by the `publishTemplateVersion` callable, so even admins cannot change a published version from a client. See [the rule language](../templates/rule-language.md).
 
 ## Cloud Storage

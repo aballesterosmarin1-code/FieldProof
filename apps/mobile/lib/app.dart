@@ -1,9 +1,12 @@
 import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'inspections/assignments_page.dart';
 import 'inspections/scan_page.dart';
+import 'sync/sync_queue.dart';
+import 'sync/sync_status_page.dart';
 
 /// Root widget of the technician app.
 class FieldProofMobileApp extends StatelessWidget {
@@ -37,25 +40,48 @@ ThemeData _outdoorTheme() {
   );
 }
 
-/// First screen after sign-i/// Mobile layout after sign-in: a bottom navigation bar with the areas the
+/// Mobile layout after sign-in: a bottom navigation bar with the areas the
 /// role can use. Only technicians work in the mobile app; other roles are
 /// pointed to the console. The security rules enforce access either way.
-class MobileShell extends StatefulWidget {
+///
+/// Technicians also get the sync banner and status button, and the shell
+/// sends writes left in the local queue: once when it opens (after a
+/// restart, possibly mid-sync) and whenever the connection returns.
+class MobileShell extends ConsumerStatefulWidget {
   const MobileShell({super.key, required this.session});
 
   final ActiveSession session;
 
   @override
-  State<MobileShell> createState() => _MobileShellState();
+  ConsumerState<MobileShell> createState() => _MobileShellState();
 }
 
-class _MobileShellState extends State<MobileShell> {
+class _MobileShellState extends ConsumerState<MobileShell> {
   int _selected = 0;
+
+  bool get _isTechnician => widget.session.role == Role.technician;
+
+  void _resume() => ref
+      .read(syncQueueProvider.notifier)
+      .resume(orgId: widget.session.membership.orgId, uid: widget.session.uid);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isTechnician) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resume();
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(MobileShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.role != widget.session.role) _selected = 0;
+    if (oldWidget.session.uid != widget.session.uid && _isTechnician) {
+      _resume();
+    }
   }
 
   static const _icons = {
@@ -90,14 +116,33 @@ class _MobileShellState extends State<MobileShell> {
       );
     }
 
+    ref.listen(connectionProvider((session.membership.orgId, session.uid)), (
+      previous,
+      next,
+    ) {
+      if (next.value == true && previous?.value != true) _resume();
+    });
     final area = areas[_selected.clamp(0, areas.length - 1)];
     return Scaffold(
-      appBar: appBar,
+      appBar: AppBar(
+        title: const Text('FieldProof'),
+        actions: [
+          SyncStatusButton(session: session),
+          SessionMenuButton(session: session),
+        ],
+      ),
       body: SafeArea(
-        child: switch (area) {
-          MobileArea.assignments => AssignmentsPage(session: session),
-          MobileArea.scan => ScanPage(session: session),
-        },
+        child: Column(
+          children: [
+            SyncBanner(session: session),
+            Expanded(
+              child: switch (area) {
+                MobileArea.assignments => AssignmentsPage(session: session),
+                MobileArea.scan => ScanPage(session: session),
+              },
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: areas.indexOf(area),

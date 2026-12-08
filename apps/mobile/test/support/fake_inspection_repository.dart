@@ -42,18 +42,53 @@ Inspection inspection(
   'revision': revision,
 })!;
 
-/// In-memory repository. Written events are kept pending (no receipt time)
-/// until [deliver] is called, as with Firestore's offline cache.
+/// In-memory repository. Written events are kept pending (no receipt
+/// time), as with Firestore's offline cache.
+///
+/// While [online] is false, writes wait (as Firestore's do) until
+/// [goOnline]; [watchConnection] reports the change.
 final class FakeInspectionRepository implements InspectionRepository {
   FakeInspectionRepository({
     this.assignments = const [],
     this.assets = const [extinguisher],
     this.refuseWrites = false,
+    this.online = true,
   });
 
   final List<Inspection> assignments;
   final List<AssetRecord> assets;
-  final bool refuseWrites;
+  bool refuseWrites;
+
+  /// Errors thrown by the next writes (temporary failures), in order.
+  final List<Object> failNext = [];
+
+  /// Change with [goOffline] and [goOnline].
+  bool online;
+  final List<Completer<void>> _waiting = [];
+  final _connection = StreamController<bool>.broadcast();
+
+  /// Writes waiting for the connection.
+  int get waitingWrites => _waiting.length;
+
+  void goOffline() {
+    online = false;
+    _connection.add(false);
+  }
+
+  void goOnline() {
+    online = true;
+    _connection.add(true);
+    for (final c in _waiting) {
+      c.complete();
+    }
+    _waiting.clear();
+  }
+
+  @override
+  Stream<bool> watchConnection(String orgId, String uid) async* {
+    yield online;
+    yield* _connection.stream;
+  }
 
   /// Every event written, with its fields as sent.
   final List<(String inspectionId, InspectionEventDraft draft)> written = [];
@@ -98,14 +133,26 @@ final class FakeInspectionRepository implements InspectionRepository {
       _controller(inspectionId).stream;
 
   @override
-  Future<void> appendEvent(
+  Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,
     InspectionEventDraft draft,
   ) async {
-    if (refuseWrites) throw StateError('permission-denied');
+    if (!online) {
+      final c = Completer<void>();
+      _waiting.add(c);
+      await c.future;
+    }
+    if (failNext.isNotEmpty) throw failNext.removeAt(0);
+    if (refuseWrites) throw const EventRefusedException('permission-denied');
     written.add((inspectionId, draft));
-    (_events[inspectionId] ??= []).add(draft.toPending());
+    final events = _events[inspectionId] ??= [];
+    // Same ID again: already stored, as the rules' identical rewrite.
+    if (events.any((e) => e.id == draft.id)) {
+      return EventWriteOutcome.alreadyStored;
+    }
+    events.add(draft.toPending());
     _emit(inspectionId);
+    return EventWriteOutcome.stored;
   }
 }

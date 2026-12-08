@@ -76,15 +76,42 @@ final class FirebaseInspectionRepository implements InspectionRepository {
           );
 
   @override
-  Future<void> appendEvent(
+  Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,
     InspectionEventDraft draft,
-  ) => _firestore
-      .doc('orgs/$orgId/inspections/$inspectionId/events/${draft.id}')
-      .set({
-        ...draft.toFields(),
-        'clientCreatedAt': Timestamp.fromDate(draft.clientCreatedAt),
-        'receivedAt': FieldValue.serverTimestamp(),
-      });
+  ) async {
+    final ref = _firestore.doc(
+      'orgs/$orgId/inspections/$inspectionId/events/${draft.id}',
+    );
+    final content = {
+      ...draft.toFields(),
+      'clientCreatedAt': Timestamp.fromDate(draft.clientCreatedAt),
+    };
+    try {
+      await ref.set({...content, 'receivedAt': FieldValue.serverTimestamp()});
+      return EventWriteOutcome.stored;
+    } on FirebaseException catch (e) {
+      if (e.code == 'invalid-argument') throw EventRefusedException(e.code);
+      if (e.code != 'permission-denied') rethrow;
+      // The event may already be on the server: an earlier write whose
+      // acknowledgement was lost is replayed with a new server timestamp,
+      // which the rules refuse. Merging the unchanged content is allowed
+      // only if the stored event is identical, so success confirms it
+      // without a read; anything else keeps the original refusal.
+      try {
+        await ref.set(content, SetOptions(merge: true));
+      } on FirebaseException {
+        throw EventRefusedException(e.code);
+      }
+      return EventWriteOutcome.alreadyStored;
+    }
+  }
+
+  @override
+  Stream<bool> watchConnection(String orgId, String uid) => _firestore
+      .collection('orgs/$orgId/inspections')
+      .where('assignees', arrayContains: uid)
+      .snapshots(includeMetadataChanges: true)
+      .map((snapshot) => !snapshot.metadata.isFromCache);
 }

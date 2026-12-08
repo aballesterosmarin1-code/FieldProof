@@ -15,6 +15,28 @@ const deviceEventTypes = {
   EventType.signature,
 };
 
+/// Fields a device writes for an event; `receivedAt` is added by the server
+/// timestamp on the first write only. See `docs/sync/protocol.md`.
+const eventContentFields = {
+  'type',
+  'questionId',
+  'value',
+  'authorUid',
+  'deviceId',
+  'baseRevision',
+  'clientCreatedAt',
+};
+
+/// How an event write ended.
+enum EventWriteOutcome {
+  /// This write created the event; the server set its `receivedAt`.
+  stored,
+
+  /// The server already had this exact event (an earlier write whose
+  /// acknowledgement was lost, or a retry); it was confirmed unchanged.
+  alreadyStored,
+}
+
 /// Thrown when an event would be refused by the rules or makes no sense for
 /// the template, before anything is written.
 final class InvalidEventException implements Exception {
@@ -135,8 +157,12 @@ final class InspectionEventDraft {
   final int baseRevision;
   final DateTime clientCreatedAt;
 
-  /// Document fields without `receivedAt`. `clientCreatedAt` stays a
-  /// [DateTime] (stored as a Firestore timestamp); it is informational only.
+  /// Document fields without `receivedAt` (a subset of
+  /// [eventContentFields]). `clientCreatedAt` stays a [DateTime] (stored as
+  /// a Firestore timestamp); it is informational only.
+  ///
+  /// Identical for every write of this draft, so a rewrite merged into the
+  /// stored event changes nothing, which is what the rules require.
   Map<String, Object?> toFields() => {
     'type': type.wireName,
     if (questionId != null) 'questionId': questionId,
@@ -146,6 +172,67 @@ final class InspectionEventDraft {
     'baseRevision': baseRevision,
     'clientCreatedAt': clientCreatedAt,
   };
+
+  /// The draft as JSON for the device's local queue, so a write can be sent
+  /// again after the app restarts. [fromJson] restores an identical draft
+  /// (same ID and [toFields]), which keeps the replay idempotent.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'type': type.wireName,
+    if (questionId != null) 'questionId': questionId,
+    'value': value,
+    'authorUid': authorUid,
+    'deviceId': deviceId,
+    'baseRevision': baseRevision,
+    'clientCreatedAt': clientCreatedAt.toIso8601String(),
+  };
+
+  /// Reads a draft written by [toJson]. Throws [FormatException] for
+  /// anything else (another app version's queue, a damaged row).
+  factory InspectionEventDraft.fromJson(Map<String, Object?> json) {
+    final id = json['id'];
+    final type = json['type'];
+    final questionId = json['questionId'];
+    final value = json['value'];
+    final authorUid = json['authorUid'];
+    final deviceId = json['deviceId'];
+    final baseRevision = json['baseRevision'];
+    final created = json['clientCreatedAt'];
+    if (id is! String ||
+        !ulidPattern.hasMatch(id) ||
+        type is! String ||
+        (questionId != null && questionId is! String) ||
+        value == null ||
+        (value is! String && value is! num && value is! bool) ||
+        authorUid is! String ||
+        authorUid.isEmpty ||
+        deviceId is! String ||
+        deviceId.isEmpty ||
+        baseRevision is! int ||
+        baseRevision < 0 ||
+        created is! String) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    final parsedType = EventType.fromWire(type);
+    if (!deviceEventTypes.contains(parsedType) ||
+        (parsedType.requiresQuestion && questionId == null)) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    final createdAt = DateTime.tryParse(created);
+    if (createdAt == null || !createdAt.isUtc) {
+      throw const FormatException('Not a queued event draft.');
+    }
+    return InspectionEventDraft._(
+      id: id,
+      type: parsedType,
+      questionId: questionId as String?,
+      value: value,
+      authorUid: authorUid,
+      deviceId: deviceId,
+      baseRevision: baseRevision,
+      clientCreatedAt: createdAt,
+    );
+  }
 
   /// This draft as the runner sees it before the server has received it.
   StoredEvent toPending() => StoredEvent(

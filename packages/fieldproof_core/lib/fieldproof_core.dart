@@ -14,6 +14,7 @@ export 'src/inspections/ulid.dart';
 export 'src/navigation.dart';
 export 'src/role.dart';
 export 'src/session.dart';
+export 'src/sync/sync_queue.dart';
 export 'src/templates/checklist_template.dart';
 export 'src/templates/scoring.dart';
 export 'src/templates/template_issue_text.dart';

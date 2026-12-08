@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../sync/sync_queue.dart';
+import '../sync/sync_status_page.dart';
 import 'inspection_repository.dart';
 import 'labels.dart';
 import 'signature_pad.dart';
@@ -58,21 +62,26 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
 
   void _write(InspectionEventDraft draft) {
     setState(() => _local[draft.id] = draft.toPending());
-    ref
-        .read(inspectionRepositoryProvider)
-        .appendEvent(_orgId, widget.inspection.id, draft)
-        .catchError((Object _) {
-          if (!mounted) return;
-          setState(() => _local.remove(draft.id));
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'The server refused this change. The inspection may have '
-                'been submitted or reassigned.',
-              ),
-            ),
-          );
-        });
+    unawaited(_append(draft));
+  }
+
+  /// Queues the event on the device and sends it. Only a refusal changes
+  /// what the runner shows; a write that waits for the connection stays in
+  /// the queue (and survives a restart) until the server has it.
+  Future<void> _append(InspectionEventDraft draft) async {
+    final result = await ref
+        .read(syncQueueProvider.notifier)
+        .submit(_orgId, widget.inspection.id, draft);
+    if (result != QueuedWriteResult.refused || !mounted) return;
+    setState(() => _local.remove(draft.id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'The server refused this change. The inspection may have '
+          'been submitted or reassigned. See Sync status for details.',
+        ),
+      ),
+    );
   }
 
   /// Builds an event and writes it; shows why if it is not valid.
@@ -105,23 +114,41 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
         title: Text(
           asset == null ? 'Inspection' : '${asset.typeLabel} ${asset.serial}',
         ),
+        actions: [SyncStatusButton(session: widget.session)],
       ),
       body: SafeArea(
-        child: switch ((template, events)) {
-          (AsyncError(), _) => const _Centered(
-            'This checklist is not available offline yet. Open it once '
-            'while connected.',
-          ),
-          (_, AsyncError()) => const _Centered(
-            'The answers could not be loaded.',
-          ),
-          (AsyncData(value: final t), AsyncData(value: final stored)) =>
-            _buildRunner(context, inspection, t, stored),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+        child: Column(
+          children: [
+            // The runner is pushed above the shell, so it shows the
+            // connection and queue itself: a technician who loses the
+            // network mid-checklist sees it here.
+            SyncBanner(session: widget.session),
+            Expanded(child: _body(context, inspection, template, events)),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _body(
+    BuildContext context,
+    Inspection inspection,
+    AsyncValue<TemplateVersion> template,
+    AsyncValue<List<StoredEvent>> events,
+  ) => switch ((template, events)) {
+    (AsyncError(), _) => const _Centered(
+      'This checklist is not available offline yet. Open it once '
+      'while connected.',
+    ),
+    (_, AsyncError()) => const _Centered('The answers could not be loaded.'),
+    (AsyncData(value: final t), AsyncData(value: final stored)) => _buildRunner(
+      context,
+      inspection,
+      t,
+      stored,
+    ),
+    _ => const Center(child: CircularProgressIndicator()),
+  };
 
   Widget _buildRunner(
     BuildContext context,
