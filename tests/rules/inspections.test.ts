@@ -226,3 +226,98 @@ describe("appending events", () => {
     await assertFails(append(luis(), answer({ value: 13 }), OPEN, id));
   });
 });
+
+// docs/sync/protocol.md: a device that lost the acknowledgement of a write
+// confirms it by rewriting the event's content with a merge. That is allowed
+// only when nothing changes; a replay of the original `set` would move
+// `receivedAt` and is refused.
+describe("rewriting events (offline sync)", () => {
+  const { receivedAt: _r, ...content } = answer();
+
+  async function storedReceipt(id: string): Promise<unknown> {
+    let receivedAt: unknown;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      receivedAt = (await getDoc(doc(ctx.firestore(), `${OPEN}/events/${id}`))).get("receivedAt");
+    });
+    return receivedAt;
+  }
+
+  it("lets the author rewrite an event identically, keeping its receipt time", async () => {
+    const id = nextId();
+    await assertSucceeds(append(luis(), answer(), OPEN, id));
+    const first = await storedReceipt(id);
+    const ref = doc(luis(), `${OPEN}/events/${id}`);
+    await assertSucceeds(setDoc(ref, content, { merge: true }));
+    await assertSucceeds(setDoc(ref, content, { merge: true }));
+    await assertSucceeds(setDoc(ref, { ...content, receivedAt: first }));
+    expect(await storedReceipt(id)).toEqual(first);
+  });
+
+  it("refuses a replayed create, which would move the event in server order", async () => {
+    const id = nextId();
+    await assertSucceeds(append(luis(), answer(), OPEN, id));
+    await assertFails(append(luis(), answer(), OPEN, id));
+    await assertFails(setDoc(doc(luis(), `${OPEN}/events/${id}`), { receivedAt: serverTimestamp() }, { merge: true }));
+  });
+
+  it("refuses a rewrite that changes, adds or drops anything", async () => {
+    const id = nextId();
+    await assertSucceeds(append(luis(), answer(), OPEN, id));
+    const ref = doc(luis(), `${OPEN}/events/${id}`);
+    for (const changed of [
+      { ...content, value: 13 },
+      { ...content, value: 12.5 },
+      { ...content, baseRevision: 1 },
+      { ...content, deviceId: "pixel-8-luis" },
+      { ...content, clientCreatedAt: Timestamp.fromDate(new Date("2026-12-04T09:00:01Z")) },
+      { ...content, status: "approved" },
+    ]) {
+      await assertFails(setDoc(ref, changed, { merge: true }));
+    }
+    await assertFails(setDoc(ref, content));
+  });
+
+  it("lets only the author confirm, and only while assigned", async () => {
+    const existing = doc(marta(), `${OPEN}/events/01JF0000000000000000000000`);
+    const martaContent = {
+      type: "answer",
+      questionId: "accessible",
+      value: true,
+      authorUid: "u-marta",
+      deviceId: "dev-m",
+      baseRevision: 0,
+    };
+    await assertSucceeds(setDoc(existing, martaContent, { merge: true }));
+    await assertFails(setDoc(doc(luis(), `${OPEN}/events/01JF0000000000000000000000`), martaContent, { merge: true }));
+    for (const token of [claims.supervisor, claims.admin, otherOrgClaims.technician, {}]) {
+      const db = env.authenticatedContext("u-marta", token).firestore();
+      await assertFails(setDoc(doc(db, `${OPEN}/events/01JF0000000000000000000000`), martaContent, { merge: true }));
+    }
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), OPEN), { assignees: ["u-luis"] });
+    });
+    await assertFails(setDoc(existing, martaContent, { merge: true }));
+  });
+
+  it("still confirms the author's event after the inspection was submitted", async () => {
+    const id = nextId();
+    await assertSucceeds(append(luis(), answer(), OPEN, id));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), OPEN), { status: "submitted" });
+    });
+    const ref = doc(luis(), `${OPEN}/events/${id}`);
+    await assertSucceeds(setDoc(ref, content, { merge: true }));
+    await assertFails(setDoc(ref, { ...content, value: 13 }, { merge: true }));
+    await assertFails(append(luis(), answer()));
+  });
+
+  it("does not turn a rewrite of a missing event into a create", async () => {
+    await assertFails(setDoc(doc(luis(), `${OPEN}/events/${nextId()}`), content, { merge: true }));
+  });
+
+  it("never allows deletion", async () => {
+    const id = nextId();
+    await assertSucceeds(append(luis(), answer(), OPEN, id));
+    await assertFails(deleteDoc(doc(luis(), `${OPEN}/events/${id}`)));
+  });
+});

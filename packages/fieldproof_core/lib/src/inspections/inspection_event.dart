@@ -15,6 +15,28 @@ const deviceEventTypes = {
   EventType.signature,
 };
 
+/// Fields a device writes for an event; `receivedAt` is added by the server
+/// timestamp on the first write only. See `docs/sync/protocol.md`.
+const eventContentFields = {
+  'type',
+  'questionId',
+  'value',
+  'authorUid',
+  'deviceId',
+  'baseRevision',
+  'clientCreatedAt',
+};
+
+/// How an event write ended.
+enum EventWriteOutcome {
+  /// This write created the event; the server set its `receivedAt`.
+  stored,
+
+  /// The server already had this exact event (an earlier write whose
+  /// acknowledgement was lost, or a retry); it was confirmed unchanged.
+  alreadyStored,
+}
+
 /// Thrown when an event would be refused by the rules or makes no sense for
 /// the template, before anything is written.
 final class InvalidEventException implements Exception {
@@ -135,8 +157,12 @@ final class InspectionEventDraft {
   final int baseRevision;
   final DateTime clientCreatedAt;
 
-  /// Document fields without `receivedAt`. `clientCreatedAt` stays a
-  /// [DateTime] (stored as a Firestore timestamp); it is informational only.
+  /// Document fields without `receivedAt` (a subset of
+  /// [eventContentFields]). `clientCreatedAt` stays a [DateTime] (stored as
+  /// a Firestore timestamp); it is informational only.
+  ///
+  /// Identical for every write of this draft, so a rewrite merged into the
+  /// stored event changes nothing, which is what the rules require.
   Map<String, Object?> toFields() => {
     'type': type.wireName,
     if (questionId != null) 'questionId': questionId,

@@ -101,6 +101,18 @@ const inspectionDoc = {
   createdBy: "u-supervisor",
   requestHash: "x",
 };
+const ACME_EVENT = `${ACME_INSPECTION}/events/01JF0000000000000000000000`;
+const eventDoc = {
+  type: "answer",
+  questionId: "accessible",
+  value: true,
+  authorUid: "u-luis",
+  deviceId: "dev-l",
+  baseRevision: 0,
+  clientCreatedAt: "2026-12-04T09:00:00Z",
+  receivedAt: "2026-12-04T09:00:02Z",
+};
+const { clientCreatedAt: _c, receivedAt: _r, ...eventContent } = eventDoc;
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -112,6 +124,8 @@ const baseDocs = [
   { path: `${ACME_TEMPLATE}/versions/1`, data: { ...templateVersion, publishedBy: "u-admin" } },
   // As `assignInspection` stores it, assigned to another technician.
   { path: ACME_INSPECTION, data: inspectionDoc },
+  // An event its assignee wrote; dates are converted in beforeEach.
+  { path: ACME_EVENT, data: eventDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -207,6 +221,13 @@ const ACTIONS: Record<string, Operation[]> = {
         receivedAt: serverTimestamp(),
       }),
   ],
+  // Only the author may rewrite an event, and only identically (see
+  // tests/rules/inspections.test.ts); none of the matrix accounts wrote it.
+  "Change, rewrite or delete someone else's event": [
+    (db) => setDoc(doc(db, ACME_EVENT), eventContent, { merge: true }),
+    (db) => updateDoc(doc(db, ACME_EVENT), { value: false }),
+    (db) => deleteDoc(doc(db, ACME_EVENT)),
+  ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),
     (db) => getDoc(doc(db, `${ACME_INSPECTION}/conflicts/c1`)),
@@ -231,6 +252,9 @@ beforeEach(async () => {
       const stored: Record<string, unknown> = { ...data };
       if (typeof stored["dueAt"] === "string") {
         stored["dueAt"] = Timestamp.fromDate(new Date(stored["dueAt"] as string));
+      }
+      for (const key of ["clientCreatedAt", "receivedAt"]) {
+        if (typeof stored[key] === "string") stored[key] = Timestamp.fromDate(new Date(stored[key] as string));
       }
       if (typeof stored["lastInspectionAt"] === "string") {
         stored["lastInspectionAt"] = Timestamp.fromDate(new Date(stored["lastInspectionAt"] as string));

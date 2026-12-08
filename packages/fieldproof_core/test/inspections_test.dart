@@ -243,6 +243,34 @@ void main() {
       });
     });
 
+    test('every rewrite of a draft carries the same content fields', () {
+      final drafts = [
+        InspectionEventDraft.answer(
+          ids: ids,
+          question: template.question('pressure_bar')!,
+          value: 12,
+          context: context,
+        ),
+        InspectionEventDraft.note(ids: ids, text: ' Kinked ', context: context),
+        InspectionEventDraft.signature(
+          ids: ids,
+          signature: Signature([
+            [for (var i = 0; i < 12; i++) SignaturePoint(i * 3, i * 2)],
+          ]),
+          context: context,
+        ),
+      ];
+      for (final draft in drafts) {
+        final first = draft.toFields();
+        expect(eventContentFields.containsAll(first.keys), isTrue);
+        expect(first.containsKey('receivedAt'), isFalse);
+        // A retry later (other clock, same draft) must not change anything,
+        // or the rules refuse the confirming rewrite.
+        expect(draft.toFields(), first);
+      }
+      expect(drafts.map((d) => d.id).toSet(), hasLength(3));
+    });
+
     test('invalid answers and empty notes are refused before writing', () {
       expect(
         () => InspectionEventDraft.answer(

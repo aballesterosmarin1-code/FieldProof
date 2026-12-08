@@ -158,6 +158,13 @@ service cloud.firestore {
         // `receivedAt` must be the server's request time, so ordering never
         // depends on device clocks. `baseRevision` cannot claim a revision
         // the server has not reached. Events are never changed or deleted.
+        //
+        // Offline sync (docs/sync/protocol.md): a device that does not know
+        // whether its write reached the server rewrites the same event. A
+        // rewrite is allowed only when it changes nothing at all, including
+        // `receivedAt`, so it cannot move an event in server order; the
+        // author may confirm their own event this way while still assigned,
+        // even after the inspection was submitted.
         function validEvent(data) {
           return data.keys().hasAll(['type', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
             && data.keys().hasOnly(['type', 'questionId', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
@@ -189,7 +196,11 @@ service cloud.firestore {
             && request.auth.uid in inspection().assignees
             && inspection().status in ['assigned', 'in_progress']
             && validEvent(request.resource.data);
-          allow update, delete: if false;
+          allow update: if hasRole(orgId, ['technician'])
+            && resource.data.authorUid == request.auth.uid
+            && request.auth.uid in inspection().assignees
+            && request.resource.data.diff(resource.data).affectedKeys().size() == 0;
+          allow delete: if false;
         }
       }
     }

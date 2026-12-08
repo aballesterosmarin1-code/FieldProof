@@ -98,14 +98,20 @@ final class FakeInspectionRepository implements InspectionRepository {
       _controller(inspectionId).stream;
 
   @override
-  Future<void> appendEvent(
+  Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,
     InspectionEventDraft draft,
   ) async {
     if (refuseWrites) throw StateError('permission-denied');
     written.add((inspectionId, draft));
-    (_events[inspectionId] ??= []).add(draft.toPending());
+    final events = _events[inspectionId] ??= [];
+    // Same ID again: already stored, as the rules' identical rewrite.
+    if (events.any((e) => e.id == draft.id)) {
+      return EventWriteOutcome.alreadyStored;
+    }
+    events.add(draft.toPending());
     _emit(inspectionId);
+    return EventWriteOutcome.stored;
   }
 }

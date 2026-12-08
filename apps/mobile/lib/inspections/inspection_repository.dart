@@ -26,9 +26,13 @@ abstract interface class InspectionRepository {
 
   /// Writes [draft] with `receivedAt` = server time. Completes when the
   /// server acknowledged it; offline that waits until the device is back
-  /// online, so callers must not block the UI on it. Throws if the server
-  /// refused the event.
-  Future<void> appendEvent(
+  /// online, so callers must not block the UI on it.
+  ///
+  /// Idempotent (`docs/sync/protocol.md`): writing the same draft again, or
+  /// a replay after a lost acknowledgement, ends in
+  /// [EventWriteOutcome.alreadyStored] with the first receipt time kept.
+  /// Throws if the server refused the event.
+  Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,
     InspectionEventDraft draft,
