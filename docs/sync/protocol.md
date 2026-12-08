@@ -112,9 +112,13 @@ resume()  (app start, connection back, "Retry now")
 
 **Connection.** `watchConnection` reports whether the technician's assignment query is served by the server (`!metadata.isFromCache`). Until Firestore reports, the app assumes offline.
 
-**What the technician sees.** A banner above every mobile screen (offline, waiting, or refused changes; hidden when online with nothing to send), a sync button in the app bar with the number of unsent changes, and the **Sync status** screen: connection, last sync, each waiting change with its age, attempts and last error, **Retry now**, refused changes with **Dismiss**, and the device ID for support.
+**What the technician sees.** A banner above every mobile screen, the checklist runner included (offline, waiting, or refused changes; hidden when online with nothing to send), a sync button in the app bar with the number of unsent changes, and the **Sync status** screen: connection, last sync, each waiting change with its age, attempts and last error, **Retry now**, refused changes with **Dismiss**, and the device ID for support.
 
-Checked by `apps/mobile/test/sync_test.dart` (airplane mode, app killed with and without the server having the event, clock set back and forward, refusals, temporary errors, shared device, banner and status screen) and `packages/fieldproof_core/test/sync_queue_test.dart`.
+Checked by `apps/mobile/test/sync_test.dart` (airplane mode, app killed with and without the server having the event, clock set back and forward, refusals, temporary errors, shared device, banner and status screen, and a runner session whose network drops and returns several times, including a return whose first send fails) and `packages/fieldproof_core/test/sync_queue_test.dart`.
+
+## Cost
+
+What this protocol costs in Firestore reads and writes per inspection, and how the fold's reads grow with the log: [read and write cost model](cost-model.md).
 
 ## Not yet covered
 

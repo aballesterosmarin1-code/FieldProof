@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:fieldproof_mobile/app.dart';
+import 'package:fieldproof_mobile/inspections/assignments_page.dart';
 import 'package:fieldproof_mobile/inspections/inspection_repository.dart';
 import 'package:fieldproof_mobile/sync/sqlite_sync_queue_store.dart';
 import 'package:fieldproof_mobile/sync/sync_queue.dart';
@@ -494,6 +495,116 @@ void main() {
       expect(find.text('Waiting to sync (0)'), findsOneWidget);
     });
   });
+  group('network toggling during a session', () {
+    testWidgets('a runner session across drops and returns sends every '
+        'answer exactly once, in order', (tester) async {
+      tester.view.physicalSize = const Size(1080, 8000);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      final clock = TestClock(start);
+      final repo = FakeInspectionRepository(assignments: [inspection('i1')]);
+      final store = MemorySyncQueueStore(installId: 'inst-net');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            inspectionRepositoryProvider.overrideWithValue(repo),
+            syncQueueStoreProvider.overrideWithValue(store),
+            clockProvider.overrideWithValue(clock.call),
+          ],
+          child: const MaterialApp(home: MobileShell(session: session)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AssignmentTile));
+      await tester.pumpAndSettle();
+
+      List<(String?, Object?)> sent() => [
+        for (final (_, d) in repo.written) (d.questionId, d.value),
+      ];
+      const offlineBanner =
+          'Offline. You can keep working; changes are saved on this device.';
+
+      // Online: the first answer goes straight through.
+      await tester.tap(find.text('Yes').first);
+      await tester.pumpAndSettle();
+      expect(sent(), [('accessible', true)]);
+      expect(store.all(), isEmpty);
+
+      // The connection drops: answers keep being recorded on the device.
+      repo.goOffline();
+      await tester.pumpAndSettle();
+      expect(find.text(offlineBanner), findsOneWidget);
+      clock.now = start.add(const Duration(minutes: 2));
+      await tester.enterText(find.widgetWithText(TextField, 'Value'), '12');
+      await tester.tap(find.byTooltip('Save answer').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Intact'));
+      await tester.pumpAndSettle();
+      expect(repo.waitingWrites, 2);
+      expect(store.all(), hasLength(2));
+      expect(sent(), hasLength(1));
+      expect(
+        find.text(
+          'Offline. 2 changes saved on this device will sync when you are '
+          'back online.',
+        ),
+        findsOneWidget,
+      );
+
+      // Back online: the waiting writes complete, nothing is sent twice
+      // although the shell also resumes the queue on reconnect.
+      repo.goOnline();
+      await tester.pumpAndSettle();
+      expect(sent(), [
+        ('accessible', true),
+        ('pressure_bar', 12),
+        ('seal_condition', 'intact'),
+      ]);
+      expect(store.all(), isEmpty);
+      expect(find.textContaining('Offline'), findsNothing);
+
+      // Offline again; on the return the first attempt fails (the network
+      // is not really usable yet), so the write stays waiting.
+      repo.goOffline();
+      await tester.pumpAndSettle();
+      clock.now = start.add(const Duration(minutes: 5));
+      await reveal(tester, find.text('No').at(1));
+      await tester.tap(find.text('No').at(1));
+      await tester.pumpAndSettle();
+      repo.failNext.add(StateError('unavailable'));
+      repo.goOnline();
+      await tester.pumpAndSettle();
+      final [stuck] = store.all();
+      expect(stuck.state, PendingState.waiting);
+      expect(stuck.error, 'StateError');
+      expect(find.text('Syncing 1 change…'), findsOneWidget);
+
+      // A short drop and return resends it automatically.
+      repo.goOffline();
+      await tester.pumpAndSettle();
+      repo.goOnline();
+      await tester.pumpAndSettle();
+      expect(store.all(), isEmpty);
+      expect(sent(), [
+        ('accessible', true),
+        ('pressure_bar', 12),
+        ('seal_condition', 'intact'),
+        ('hose_ok', false),
+      ]);
+      final ids = [for (final (_, d) in repo.written) d.id];
+      expect(ids.toSet(), hasLength(ids.length));
+      expect([...ids]..sort(), ids, reason: 'IDs follow creation order');
+      expect(store.lastConfirmedAt, start.add(const Duration(minutes: 5)));
+      expect(find.textContaining('Offline'), findsNothing);
+      expect(find.textContaining('Syncing'), findsNothing);
+    });
+  });
+}
+
+/// Scrolls until [finder] is visible.
+Future<void> reveal(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
 }
 
 void unawaitedSubmit(SyncQueue queue, InspectionEventDraft draft) {
