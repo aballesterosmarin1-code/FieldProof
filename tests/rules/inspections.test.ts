@@ -150,6 +150,45 @@ describe("reading inspections", () => {
   });
 });
 
+describe("conflicts", () => {
+  const CONFLICT = `${OPEN}/conflicts/01JF0000000000000000000000`;
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), CONFLICT), { questionId: "accessible", status: "open", candidates: [] });
+    });
+  });
+
+  it("are read by supervisors and admins of the org, never by technicians, even assigned ones", async () => {
+    for (const role of ["supervisor", "admin"] as const) {
+      const db = env.authenticatedContext(`u-${role}`, claims[role]).firestore();
+      await assertSucceeds(getDoc(doc(db, CONFLICT)));
+      await assertSucceeds(getDocs(query(collection(db, `${OPEN}/conflicts`), where("status", "==", "open"))));
+    }
+    await assertFails(getDoc(doc(luis(), CONFLICT)));
+    await assertFails(getDocs(collection(marta(), `${OPEN}/conflicts`)));
+    const globex = env.authenticatedContext("u-globex", otherOrgClaims.admin).firestore();
+    await assertFails(getDoc(doc(globex, CONFLICT)));
+    await assertFails(getDoc(doc(env.authenticatedContext("u-client", claims.clientViewer).firestore(), CONFLICT)));
+  });
+
+  it("are never written by a client, and nobody can append a resolution event", async () => {
+    const admin = env.authenticatedContext("u-admin", claims.admin).firestore();
+    await assertFails(updateDoc(doc(admin, CONFLICT), { status: "resolved" }));
+    await assertFails(setDoc(doc(admin, `${OPEN}/resolutions/01JF0000000000000000000000`), { eventId: "x" }));
+    const resolution = answer({
+      type: "resolution",
+      questionId: "accessible",
+      conflictId: "01JF0000000000000000000000",
+      candidateEventId: "01JF0000000000000000000000",
+      value: true,
+    });
+    // An assignee may append answers, but not decide a conflict.
+    await assertFails(append(luis(), resolution));
+    await assertFails(append(admin, { ...resolution, authorUid: "u-admin" }));
+  });
+});
+
 describe("appending events", () => {
   it("accepts answers of every type, notes and signatures from an assignee", async () => {
     for (const value of [true, 12, 7.5, "intact"]) {

@@ -113,6 +113,19 @@ const eventDoc = {
   receivedAt: "2026-12-04T09:00:02Z",
 };
 const { clientCreatedAt: _c, receivedAt: _r, ...eventContent } = eventDoc;
+const ACME_CONFLICT = `${ACME_INSPECTION}/conflicts/01JF0000000000000000000009`;
+// As the fold stores it (values only matter to the console).
+const conflictDoc = {
+  conflictId: "01JF0000000000000000000009",
+  questionId: "accessible",
+  status: "open",
+  candidates: [],
+  openedAtRevision: 2,
+  resolution: null,
+  inspectionId: "insp_matrix",
+  digest: "0".repeat(64),
+  foldVersion: 3,
+};
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -126,6 +139,7 @@ const baseDocs = [
   { path: ACME_INSPECTION, data: inspectionDoc },
   // An event its assignee wrote; dates are converted in beforeEach.
   { path: ACME_EVENT, data: eventDoc },
+  { path: ACME_CONFLICT, data: conflictDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -228,9 +242,33 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => updateDoc(doc(db, ACME_EVENT), { value: false }),
     (db) => deleteDoc(doc(db, ACME_EVENT)),
   ],
+  "Read and list answer conflicts of the org's inspections": [
+    (db) => getDoc(doc(db, ACME_CONFLICT)),
+    (db) => getDocs(collection(db, `${ACME_INSPECTION}/conflicts`)),
+  ],
+  // Conflicts are written by the fold; decisions go through `resolveConflict`.
+  "Create, change or delete a conflict, a resolution marker or a resolution event": [
+    (db) => setDoc(doc(db, `${ACME_INSPECTION}/conflicts/01JF0000000000000000000008`), conflictDoc),
+    (db) => updateDoc(doc(db, ACME_CONFLICT), { status: "resolved" }),
+    (db) => deleteDoc(doc(db, ACME_CONFLICT)),
+    (db) => setDoc(doc(db, `${ACME_INSPECTION}/resolutions/01JF0000000000000000000009`), { eventId: "x" }),
+    (db) =>
+      setDoc(doc(db, `${ACME_INSPECTION}/events/01JF0000000000000000000002`), {
+        type: "resolution",
+        questionId: "accessible",
+        conflictId: "01JF0000000000000000000009",
+        candidateEventId: "01JF0000000000000000000000",
+        value: true,
+        authorUid: "u-technician",
+        deviceId: "dev-1",
+        baseRevision: 0,
+        clientCreatedAt: Timestamp.now(),
+        receivedAt: serverTimestamp(),
+      }),
+  ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),
-    (db) => getDoc(doc(db, `${ACME_INSPECTION}/conflicts/c1`)),
+    (db) => getDoc(doc(db, `${ACME_INSPECTION}/resolutions/01JF0000000000000000000009`)),
     (db) => getDoc(doc(db, `${ACME}/members/u1`)),
   ],
 };

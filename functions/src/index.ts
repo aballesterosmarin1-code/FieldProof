@@ -6,6 +6,8 @@ import { adminClaimsStore } from "./claims/adminStore.js";
 import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
 import { adminFoldStore } from "./fold/adminStore.js";
 import { foldInspection, type FoldStore } from "./fold/foldInspection.js";
+import { adminConflictStore } from "./conflicts/adminStore.js";
+import { resolveConflict as resolveConflictHandler, type ConflictStore } from "./conflicts/resolveConflict.js";
 import { buildHealth } from "./health.js";
 import { adminAssignmentStore } from "./inspections/adminStore.js";
 import {
@@ -46,6 +48,16 @@ let assignmentStore: AssignmentStore | undefined;
 /** Supervisors and admins: creates an inspection and assigns it to technicians. Idempotent per key. */
 export const assignInspection = onCall((request) =>
   assignInspectionHandler(request, (assignmentStore ??= adminAssignmentStore())),
+);
+
+let conflictStore: ConflictStore | undefined;
+
+/**
+ * Supervisors and admins: settles an open answer conflict by appending a
+ * resolution event, which the fold then applies. Idempotent per conflict.
+ */
+export const resolveConflict = onCall((request) =>
+  resolveConflictHandler(request, (conflictStore ??= adminConflictStore())),
 );
 
 let foldStore: FoldStore | undefined;

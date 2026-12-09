@@ -16,7 +16,7 @@ import { isText, type TemplateVersion } from "../scoring/template.js";
 import { canonicalJson } from "../templates/publishTemplateVersion.js";
 
 /** Bumped when the fold's output changes for the same log. */
-export const FOLD_VERSION = 2;
+export const FOLD_VERSION = 3;
 
 /** Longest note, in UTF-16 code units (as in the rules). */
 const MAX_NOTE = 2000;
@@ -44,7 +44,8 @@ export type IgnoredReason =
   | "unsupported_type"
   | "not_assignee"
   | "unknown_question"
-  | "invalid_value";
+  | "invalid_value"
+  | "conflict_not_open";
 
 export interface FoldedAnswer {
   value: boolean | number | string;
@@ -74,8 +75,23 @@ export interface ConflictCandidate {
  * `open`: the candidates give different values and nobody has decided.
  * `agreed`: the candidates changed their answers until they all agree;
  * nothing is left to decide, so it does not block submission.
+ * `resolved`: a supervisor chose one candidate's value with `resolveConflict`.
  */
-export type ConflictStatus = "open" | "agreed";
+export type ConflictStatus = "open" | "agreed" | "resolved";
+
+/** A supervisor's decision on an open conflict (a `resolution` event). */
+export interface ConflictResolution {
+  eventId: string;
+  /** The supervisor or admin who decided. */
+  authorUid: string;
+  /** The candidate whose value was chosen. */
+  candidateEventId: string;
+  value: boolean | number | string;
+  /** Revision at which the resolution was applied. */
+  revision: number;
+  /** Server receipt time, ISO 8601. */
+  receivedAt: string;
+}
 
 export interface FoldedConflict {
   /** The ID of the answer event that opened the conflict (a ULID, so unique). */
@@ -86,6 +102,8 @@ export interface FoldedConflict {
   candidates: ConflictCandidate[];
   /** Revision at which the conflict was opened. */
   openedAtRevision: number;
+  /** Set when `status` is `resolved`. */
+  resolution: ConflictResolution | null;
   /** SHA-256 of the conflict document's content; unchanged documents are not rewritten. */
   digest: string;
 }
@@ -167,6 +185,10 @@ function safeLocalDate(instant: Date, timeZone: string): string {
  *   Anything else is listed in `ignoredEvents` with a reason and changes
  *   nothing else.
  * - Photo references and submission are not folded yet (`unsupported_type`).
+ * - A `resolution` event settles an open conflict: its value becomes the
+ *   question's answer and the conflict becomes `resolved`. One that names a
+ *   conflict that is not open on that question, or a value that does not
+ *   match the candidate it names, is ignored (`conflict_not_open`).
  * - An open inspection becomes `in_progress` with its first accepted event;
  *   submitted or approved inspections keep their status.
  * - The preview score uses the authoritative engine, with the org-local date
@@ -197,12 +219,38 @@ export function foldEvents(
   let accepted = 0;
   let lastAcceptedAt: Date | null = null;
 
+  const applyResolution = (event: OrderedEvent, authorUid: string, revision: number): IgnoredReason | null => {
+    const { questionId, value, conflictId, candidateEventId } = event.data;
+    if (typeof conflictId !== "string" || typeof candidateEventId !== "string" || typeof questionId !== "string") {
+      return "malformed";
+    }
+    const question = questions.get(questionId);
+    if (question === undefined) return "unknown_question";
+    if (!isValidAnswer(question, value)) return "invalid_value";
+    const resolution: ConflictResolution = {
+      eventId: event.id,
+      authorUid,
+      candidateEventId,
+      value,
+      revision,
+      receivedAt: event.receivedAt.toISOString(),
+    };
+    if (!conflicts.resolve(questionId, conflictId, resolution)) return "conflict_not_open";
+    answers[questionId] = { value, eventId: event.id, authorUid, revision };
+    return null;
+  };
+
   for (const [index, event] of ordered.entries()) {
     const revision = index + 1;
     const { type, authorUid, questionId, value } = event.data;
     let reason: IgnoredReason | null = null;
     if (typeof type !== "string" || typeof authorUid !== "string" || !("value" in event.data)) {
       reason = "malformed";
+    } else if (type === "resolution") {
+      // Written only by the `resolveConflict` callable (the rules let no
+      // client create this type), on behalf of a supervisor or admin, who is
+      // usually not an assignee.
+      reason = applyResolution(event, authorUid, revision);
     } else if (!assignees.has(authorUid)) {
       reason = "not_assignee";
     } else if (type === "answer") {
@@ -315,6 +363,7 @@ interface ConflictDraft {
   openedAtRevision: number;
   /** By author; Map keeps the order authors joined, re-sorted by revision at the end. */
   candidates: Map<string, ConflictCandidate>;
+  resolution: ConflictResolution | null;
 }
 
 /**
@@ -332,8 +381,11 @@ interface ConflictDraft {
  *   close the conflict.
  * - A conflict whose candidates all give the same value is `agreed`.
  *
- * Supervisor resolutions are events too (roadmap); until then a conflict
- * stays for the whole log.
+ * - A supervisor's resolution closes the open conflict on its question.
+ *   Afterwards the resolution is the question's only "latest answer", so a
+ *   technician who answers after seeing it (`baseRevision` ≥ its revision)
+ *   simply changes the answer, while a late offline answer that never saw
+ *   it and disagrees opens a new conflict against the resolution.
  */
 class ConflictTracker {
   private readonly latest = new Map<string, Map<string, ConflictCandidate>>();
@@ -354,6 +406,7 @@ class ConflictTracker {
         questionId,
         openedAtRevision: answer.revision,
         candidates: new Map(),
+        resolution: null,
       };
       for (const other of disagreeing) draft.candidates.set(other.authorUid, other);
       draft.candidates.set(answer.authorUid, answer);
@@ -369,16 +422,54 @@ class ConflictTracker {
     for (const other of disagreeing) conflict.candidates.set(other.authorUid, other);
   }
 
+  /**
+   * Applies a resolution; false (nothing changed) unless `conflictId` is the
+   * open conflict on the question and the chosen candidate is one of its
+   * candidates with exactly the resolution's value.
+   */
+  resolve(questionId: string, conflictId: string, resolution: ConflictResolution): boolean {
+    const conflict = this.byQuestion.get(questionId);
+    if (conflict === undefined || conflict.conflictId !== conflictId) return false;
+    const candidates = [...conflict.candidates.values()];
+    if (new Set(candidates.map((c) => c.value)).size < 2) return false;
+    const chosen = candidates.find((c) => c.eventId === resolution.candidateEventId);
+    if (chosen === undefined || chosen.value !== resolution.value) return false;
+
+    conflict.resolution = resolution;
+    this.byQuestion.delete(questionId);
+    this.latest.set(
+      questionId,
+      new Map([
+        [
+          resolution.authorUid,
+          {
+            eventId: resolution.eventId,
+            authorUid: resolution.authorUid,
+            deviceId: null,
+            value: resolution.value,
+            revision: resolution.revision,
+            // The supervisor decided with every earlier answer in view.
+            baseRevision: resolution.revision - 1,
+            receivedAt: resolution.receivedAt,
+          },
+        ],
+      ]),
+    );
+    return true;
+  }
+
   result(): FoldedConflict[] {
     return this.opened.map((draft) => {
       const candidates = [...draft.candidates.values()].sort((a, b) => a.revision - b.revision);
-      const status: ConflictStatus = new Set(candidates.map((c) => c.value)).size > 1 ? "open" : "agreed";
+      const status: ConflictStatus =
+        draft.resolution !== null ? "resolved" : new Set(candidates.map((c) => c.value)).size > 1 ? "open" : "agreed";
       const content = {
         conflictId: draft.conflictId,
         questionId: draft.questionId,
         status,
         candidates,
         openedAtRevision: draft.openedAtRevision,
+        resolution: draft.resolution,
       };
       const digest = createHash("sha256").update(canonicalJson(content)).digest("hex");
       return { ...content, digest };

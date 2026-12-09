@@ -137,6 +137,7 @@ Only valid answers of assignees count, and *A* is always that technician's lates
 | Another technician's answer disagrees concurrently with a candidate | They join, with any other latest answers they disagree with |
 | An answer given after seeing every candidate (`baseRevision` ≥ every candidate's revision) | Does not join and does not close the conflict |
 | All candidates now give the same value | Status `agreed`: nothing left to decide |
+| A supervisor resolves it (below) | Status `resolved` |
 
 A missing or malformed `baseRevision` counts as 0 (saw nothing). Because conflicts are derived from the ordered log like everything else, folding the same log again gives the same conflicts, IDs and digests.
 
@@ -146,9 +147,33 @@ A missing or malformed `baseRevision` counts as 0 (saw nothing). Because conflic
 - that answer is **not scored** (the preview result is `incomplete` when the question is required);
 - `openConflicts` counts it and `submitBlockers` contains `open_conflicts`, so submission (roadmap) is refused until it is settled. `submitBlockers` also lists `incomplete` while the preview result is incomplete.
 
-**Documents.** Each conflict is stored at `orgs/{orgId}/inspections/{id}/conflicts/{conflictId}` with `questionId`, `status`, `openedAtRevision`, `candidates` (event ID, author, device, value, revision, `baseRevision`, receipt time), `inspectionId`, `digest`, `foldVersion` and `updatedAt`. The inspection carries a summary without values, `conflicts: {conflictId: {questionId, status, digest}}`. The fold writes a conflict document in the same transaction as the inspection, and only when its digest changed, so later unrelated events cost no extra writes. A stored conflict that the log no longer produces (only possible when receipt times of concurrent writes commit out of order) is marked `withdrawn`, never deleted. Clients cannot read or write these documents yet; supervisors get read access with the resolver.
+**Documents.** Each conflict is stored at `orgs/{orgId}/inspections/{id}/conflicts/{conflictId}` with `questionId`, `status`, `openedAtRevision`, `candidates` (event ID, author, device, value, revision, `baseRevision`, receipt time), `inspectionId`, `digest`, `foldVersion` and `updatedAt`. The inspection carries a summary without values, `conflicts: {conflictId: {questionId, status, digest}}`. The fold writes a conflict document in the same transaction as the inspection, and only when its digest changed, so later unrelated events cost no extra writes. A stored conflict that the log no longer produces (only possible when receipt times of concurrent writes commit out of order) is marked `withdrawn`, never deleted. Supervisors and admins of the org can read them (the console resolver); technicians cannot, and no client writes them.
 
 Checked by `functions/test/foldConflicts.test.ts` (same value, seen answers, own changes, three technicians, late answers after seeing both, agreement, several questions, read order, document writes, redelivery, withdrawal).
+
+### Resolution
+
+A supervisor or admin settles an open conflict in the console (Assignments → Sync conflicts) by choosing one candidate's answer. The console calls `resolveConflict` (`functions/src/conflicts/resolveConflict.ts`) with the inspection, the conflict, the chosen candidate's event ID and the `digest` of the conflict it showed.
+
+The callable never edits the inspection. In one transaction it checks the request and appends a `resolution` event (server ULID; `questionId`, `conflictId`, `candidateEventId`, the candidate's `value`, `authorUid` = the supervisor, `baseRevision` = the inspection's revision) plus a marker at `inspections/{id}/resolutions/{conflictId}`. The event trigger then folds it like any other event:
+
+- the resolution's value becomes `answers[q]` (author = the supervisor) and is scored again;
+- the conflict becomes `resolved` with `resolution {eventId, authorUid, candidateEventId, value, revision, receivedAt}`, so `openConflicts` drops and `open_conflicts` leaves `submitBlockers`;
+- afterwards the resolution is the question's only latest answer: a technician who answers after seeing it (`baseRevision` ≥ its revision) just changes the answer, while a late offline answer that never saw it and disagrees opens a **new** conflict against the resolution.
+
+The fold ignores a resolution (`conflict_not_open`) unless it names the conflict that is open on that question at that point of the log, and the named candidate with exactly that value; an invalid value is `invalid_value`. No client can create a `resolution` event (the rules only accept `answer`, `note` and `signature`), so the fold trusts its author.
+
+| Callable refusal (`details.reason`) | When |
+|---|---|
+| `inspection_not_found` (`not-found`) | No such inspection in the caller's org (another org's inspection looks the same) |
+| `inspection_closed` | The inspection is no longer `assigned` or `in_progress` |
+| `conflict_not_found` (`not-found`) | No such conflict on the inspection |
+| `conflict_not_open` | The conflict is `agreed`, `resolved` or `withdrawn` (`details.status`) |
+| `stale_conflict` | The conflict changed since the console showed it, e.g. a third technician joined (`details.conflictDigest` = current) |
+| `unknown_candidate` (`invalid-argument`) | The event is not one of the conflict's candidates |
+| `already_resolved` | Another candidate was already chosen (`details.candidateEventId`) |
+
+Retries are safe: the marker is read first, so the same choice again returns the first event with `created: false`, before and after the fold, and two concurrent identical calls create one event. Checked by `functions/test/conflictResolution.test.ts` (two- and three-way conflicts, same-value and agreed conflicts, forged values, late answers after a resolution, replay, stale and refused calls) and `tests/rules/inspections.test.ts`.
 
 ## Cost
 
@@ -157,5 +182,5 @@ What this protocol costs in Firestore reads and writes per inspection, and how t
 ## Not yet covered
 
 - Photo files in the local queue (with the photo pipeline).
-- Conflict resolution by a supervisor (a resolution event) and the console resolver.
+- Photos of each candidate in the resolver (with the photo pipeline).
 - Submission events.

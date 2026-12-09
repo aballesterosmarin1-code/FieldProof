@@ -2,6 +2,7 @@ import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'conflicts/assignments_page.dart';
 import 'templates/templates_page.dart';
 
 /// Root widget of the web console for supervisors, admins and client viewers.
@@ -69,6 +70,7 @@ class _ConsoleShellState extends State<ConsoleShell> {
 
     final area = areas[_selected.clamp(0, areas.length - 1)];
     final content = switch (area) {
+      ConsoleArea.assignments => AssignmentsPage(session: session),
       ConsoleArea.templates => TemplatesPage(session: session),
       _ => ConsoleAreaPage(area: area, session: session),
     };
