@@ -3,7 +3,13 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { foldEvents, serverOrder, type FoldedState, type RawEvent } from "../src/fold/foldEvents.js";
+import {
+  foldEvents,
+  serverOrder,
+  type FoldedConflict,
+  type FoldedState,
+  type RawEvent,
+} from "../src/fold/foldEvents.js";
 import { foldInspection, type FoldStore, type StoredInspection } from "../src/fold/foldInspection.js";
 import { parseTemplate, type TemplateVersion } from "../src/scoring/template.js";
 
@@ -27,7 +33,14 @@ function at(iso: string): Date {
   return new Date(iso);
 }
 
-function answer(authorUid: string, questionId: string, value: unknown, receivedAt: string, id = ulid()): RawEvent {
+function answer(
+  authorUid: string,
+  questionId: string,
+  value: unknown,
+  receivedAt: string,
+  id = ulid(),
+  baseRevision = 0,
+): RawEvent {
   return {
     id,
     data: {
@@ -36,7 +49,7 @@ function answer(authorUid: string, questionId: string, value: unknown, receivedA
       value,
       authorUid,
       deviceId: `${authorUid}-phone`,
-      baseRevision: 0,
+      baseRevision,
       clientCreatedAt: at(receivedAt),
       receivedAt: at(receivedAt),
     },
@@ -205,7 +218,8 @@ describe("foldEvents", () => {
     // 23:30 UTC on 31 December is already 1 January in Madrid, still 31 December in Bogotá.
     const events = [
       ...completeRun("luis", "2026-12-31").slice(0, 4),
-      answer("mara", "hose_ok", false, "2026-12-31T23:30:00Z"),
+      // Mara had seen Luis's answers, so hers replaces his without a conflict.
+      answer("mara", "hose_ok", false, "2026-12-31T23:30:00Z", ulid(), 4),
     ];
     const madrid = foldEvents(open, noPhotos, "Europe/Madrid", events);
     expect(madrid.result).toBe("fail");
@@ -250,7 +264,10 @@ class FakeStore implements FoldStore {
     templateVersion: 1,
     assignees: ["luis", "mara"],
     foldDigest: null,
+    conflictDigests: {},
   };
+  conflictDocs = new Map<string, FoldedConflict | { status: "withdrawn" }>();
+  conflictWrites = 0;
   templates = new Map<string, unknown>([["extinguisher-quarterly/1", stored]]);
   timezone: string | null = "Europe/Madrid";
   events: RawEvent[] = [];
@@ -258,6 +275,8 @@ class FakeStore implements FoldStore {
 
   async transaction<T>(_orgId: string, _inspectionId: string, fn: Parameters<FoldStore["transaction"]>[2]) {
     let written: FoldedState | undefined;
+    const conflictDocs = new Map(this.conflictDocs);
+    let conflictWrites = 0;
     const result = await fn({
       inspection: async () => (this.inspection === null ? null : { ...this.inspection }),
       templateVersion: async (id, version) => structuredClone(this.templates.get(`${id}/${version}`) ?? null),
@@ -266,10 +285,26 @@ class FakeStore implements FoldStore {
       write: (state) => {
         written = state;
       },
+      writeConflict: (conflict) => {
+        conflictDocs.set(conflict.conflictId, structuredClone(conflict));
+        conflictWrites++;
+      },
+      withdrawConflict: (conflictId) => {
+        conflictDocs.set(conflictId, { status: "withdrawn" });
+        conflictWrites++;
+      },
     });
     if (written !== undefined && this.inspection !== null) {
       this.writes++;
-      this.inspection = { ...this.inspection, status: written.status, foldDigest: written.digest, state: written };
+      this.conflictWrites += conflictWrites;
+      this.conflictDocs = conflictDocs;
+      this.inspection = {
+        ...this.inspection,
+        status: written.status,
+        foldDigest: written.digest,
+        conflictDigests: Object.fromEntries(written.conflicts.map((c) => [c.conflictId, c.digest])),
+        state: written,
+      };
     }
     return result as T;
   }
@@ -287,8 +322,9 @@ describe("foldInspection", () => {
     const first = await foldInspection(store, "acme", "insp_1");
     expect(first).toMatchObject({ outcome: "folded", revision: 5 });
     expect(store.inspection?.state?.answers["hose_ok"]?.value).toBe(true);
+    const { conflictWrites: _none, ...rest } = first as Extract<typeof first, { outcome: "folded" }>;
     for (let i = 0; i < 3; i++) {
-      expect(await foldInspection(store, "acme", "insp_1")).toEqual({ ...first, outcome: "unchanged" });
+      expect(await foldInspection(store, "acme", "insp_1")).toEqual({ ...rest, outcome: "unchanged" });
     }
     expect(store.writes).toBe(1);
   });

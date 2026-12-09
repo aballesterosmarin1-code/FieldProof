@@ -202,6 +202,21 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().size() == 0;
           allow delete: if false;
         }
+
+        // --- Conflicts -------------------------------------------------------
+
+        // Written by the fold only (docs/sync/protocol.md, Conflicts). The
+        // candidates carry technicians' answers, so only supervisors and
+        // admins, who resolve them in the console, may read them; the
+        // technicians themselves see the outcome on the inspection. A
+        // decision goes through the `resolveConflict` callable, which appends
+        // a `resolution` event (a type no client may create, see
+        // validEvent) and keeps a marker under `resolutions/`, which stays
+        // closed to clients.
+        match /conflicts/{conflictId} {
+          allow read: if hasRole(orgId, ['supervisor', 'admin']);
+          allow write: if false;
+        }
       }
     }
 

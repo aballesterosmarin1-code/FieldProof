@@ -29,7 +29,7 @@ Billing rules used here (Firestore pricing):
 | The org (time zone) | 1 |
 | The event log | *k* (the events stored so far, at least 1) |
 
-It writes the inspection once, and only when the folded result changed (the digest differs). So a fold costs **3 + *k* reads** and **0 or 1 writes**.
+It writes the inspection once, and only when the folded result changed (the digest differs), plus one write per [conflict document](protocol.md#conflicts) whose content changed (none when technicians do not answer the same question concurrently). So a fold without new conflicts costs **3 + *k* reads** and **0 or 1 writes**; the conflict summary lives on the inspection, so knowing which conflict documents changed costs no reads.
 
 The table below is measured by `functions/test/foldCost.test.ts`, which runs the real `foldInspection` against a counting store and compares every number with this table. Events are a complete extinguisher run: 5 answers and a signature for 6 events, plus notes for longer runs.
 

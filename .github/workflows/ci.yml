@@ -113,3 +113,5 @@ jobs:
         run: |
           npm --prefix functions ci
           npm run test:auth
+      - name: Conflicts with a second device (Firestore emulator)
+        run: npm run test:conflicts
