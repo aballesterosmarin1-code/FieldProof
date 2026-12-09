@@ -68,6 +68,7 @@ class CountingStore implements FoldStore {
     templateVersion: 1,
     assignees: ["luis"],
     foldDigest: null,
+    conflictDigests: {},
   };
   /** Events the server has stored so far. */
   log: RawEvent[] = [];
@@ -97,6 +98,12 @@ class CountingStore implements FoldStore {
       },
       write: (state) => {
         digest = state.digest;
+      },
+      writeConflict: () => {
+        this.writes++;
+      },
+      withdrawConflict: () => {
+        this.writes++;
       },
     });
     if (digest !== undefined) {

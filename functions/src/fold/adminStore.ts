@@ -28,12 +28,20 @@ export function adminFoldStore(): FoldStore {
             const data = (await t.get(ref)).data();
             if (data === undefined) return null;
             const fold = data["fold"] as { digest?: unknown } | undefined;
+            const conflicts = data["conflicts"];
+            const conflictDigests: Record<string, string> = {};
+            if (typeof conflicts === "object" && conflicts !== null) {
+              for (const [id, summary] of Object.entries(conflicts as Record<string, { digest?: unknown }>)) {
+                if (typeof summary?.digest === "string") conflictDigests[id] = summary.digest;
+              }
+            }
             return {
               status: String(data["status"]),
               templateId: String(data["templateId"]),
               templateVersion: Number(data["templateVersion"]),
               assignees: Array.isArray(data["assignees"]) ? data["assignees"].map(String) : [],
               foldDigest: typeof fold?.digest === "string" ? fold.digest : null,
+              conflictDigests,
             };
           },
           async templateVersion(templateId, version) {
@@ -54,9 +62,13 @@ export function adminFoldStore(): FoldStore {
             return snap.docs.map((doc) => ({ id: doc.id, data: plain(doc.data()) }));
           },
           write(state) {
-            const { digest, ignoredEvents, lastEventId, ...fields } = state;
+            const { digest, ignoredEvents, lastEventId, conflicts, ...fields } = state;
             t.update(ref, {
               ...fields,
+              // A summary without answer values; the documents hold the candidates.
+              conflicts: Object.fromEntries(
+                conflicts.map((c) => [c.conflictId, { questionId: c.questionId, status: c.status, digest: c.digest }]),
+              ),
               fold: {
                 version: FOLD_VERSION,
                 digest,
@@ -66,6 +78,23 @@ export function adminFoldStore(): FoldStore {
                 foldedAt: FieldValue.serverTimestamp(),
               },
             });
+          },
+          writeConflict(conflict) {
+            const { digest, ...content } = conflict;
+            t.set(ref.collection("conflicts").doc(conflict.conflictId), {
+              ...content,
+              inspectionId,
+              digest,
+              foldVersion: FOLD_VERSION,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          },
+          withdrawConflict(conflictId) {
+            t.set(
+              ref.collection("conflicts").doc(conflictId),
+              { status: "withdrawn", updatedAt: FieldValue.serverTimestamp() },
+              { merge: true },
+            );
           },
         }),
       );

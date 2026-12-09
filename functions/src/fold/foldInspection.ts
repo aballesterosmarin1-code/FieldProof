@@ -1,5 +1,5 @@
 import { parseTemplate, TemplateValidationError, type TemplateVersion } from "../scoring/template.js";
-import { foldEvents, type FoldedState, type RawEvent } from "./foldEvents.js";
+import { foldEvents, type FoldedConflict, type FoldedState, type RawEvent } from "./foldEvents.js";
 
 /** The stored inspection, as far as folding needs it. */
 export interface StoredInspection {
@@ -9,6 +9,8 @@ export interface StoredInspection {
   assignees: string[];
   /** `fold.digest` of the last write, if any. */
   foldDigest: string | null;
+  /** Digest of every conflict document the last write stored, by conflict ID. */
+  conflictDigests: Record<string, string>;
 }
 
 /**
@@ -30,11 +32,19 @@ export interface FoldTx {
   events(): Promise<RawEvent[]>;
   /** Writes the folded state onto the inspection. */
   write(state: FoldedState): void;
+  /** Creates or replaces one conflict document. */
+  writeConflict(conflict: FoldedConflict): void;
+  /**
+   * Marks a stored conflict that the log no longer produces as withdrawn
+   * (only possible when an event's receipt time sorts it before events that
+   * were folded earlier). Never deletes it.
+   */
+  withdrawConflict(conflictId: string): void;
 }
 
 export type FoldOutcome =
-  | { outcome: "folded"; revision: number; digest: string }
-  | { outcome: "unchanged"; revision: number; digest: string }
+  | { outcome: "folded"; revision: number; digest: string; openConflicts: number; conflictWrites: number }
+  | { outcome: "unchanged"; revision: number; digest: string; openConflicts: number }
   | { outcome: "inspection_not_found" }
   | { outcome: "template_unavailable"; templateId: string; templateVersion: number };
 
@@ -45,6 +55,10 @@ export type FoldOutcome =
  * triggers are harmless: each reads the full log, so the last one to commit
  * has seen every event, and a fold that would produce the stored digest
  * writes nothing (no revision bump, no timestamp churn).
+ *
+ * Conflict documents are written in the same transaction, and only those
+ * whose content changed since the last write, so a fold without new
+ * conflicts costs no extra writes.
  */
 export async function foldInspection(store: FoldStore, orgId: string, inspectionId: string): Promise<FoldOutcome> {
   return store.transaction(orgId, inspectionId, async (tx) => {
@@ -66,9 +80,27 @@ export async function foldInspection(store: FoldStore, orgId: string, inspection
     const timeZone = (await tx.orgTimezone()) ?? "UTC";
     const state = foldEvents(inspection, template, timeZone, await tx.events());
     if (state.digest === inspection.foldDigest) {
-      return { outcome: "unchanged", revision: state.revision, digest: state.digest };
+      return { outcome: "unchanged", revision: state.revision, digest: state.digest, openConflicts: state.openConflicts };
     }
     tx.write(state);
-    return { outcome: "folded", revision: state.revision, digest: state.digest };
+    let conflictWrites = 0;
+    for (const conflict of state.conflicts) {
+      if (inspection.conflictDigests[conflict.conflictId] === conflict.digest) continue;
+      tx.writeConflict(conflict);
+      conflictWrites++;
+    }
+    const current = new Set(state.conflicts.map((conflict) => conflict.conflictId));
+    for (const conflictId of Object.keys(inspection.conflictDigests).sort()) {
+      if (current.has(conflictId)) continue;
+      tx.withdrawConflict(conflictId);
+      conflictWrites++;
+    }
+    return {
+      outcome: "folded",
+      revision: state.revision,
+      digest: state.digest,
+      openConflicts: state.openConflicts,
+      conflictWrites,
+    };
   });
 }

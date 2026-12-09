@@ -79,11 +79,12 @@ Every new event triggers `onEventCreated` (`functions/src/fold/`), which rebuild
 | `answers` | `{<questionId>: {value, eventId, authorUid, revision}}` |
 | `noteCount`, `signature` | Count of valid notes; `{eventId, authorUid, revision}` or null |
 | `result`, `score`, `scoring` | Preview result; null while no event was accepted |
+| `conflicts`, `openConflicts`, `submitBlockers` | Conflict summary `{conflictId: {questionId, status, digest}}` (documents in `conflicts/`), number of open conflicts, and why submission would be refused (`open_conflicts`, `incomplete`) |
 | `fold` | `{version, digest, eventCount, lastEventId, ignoredEvents, foldedAt}` |
 
 **At-least-once delivery.** Triggers can be redelivered, arrive out of order or run at the same time. Each fold reads the whole log inside its transaction, so a fold that loses a race retries with the newer log and the last one to commit has seen every event. The fold's SHA-256 `digest` covers everything it writes (plus `fold.version`); when it equals the stored digest, nothing is written, so a redelivered trigger changes neither the revision nor `foldedAt`. Logs carry IDs and the outcome only, never answer or note text.
 
-Conflicting answers from two technicians are not detected yet: until then the later answer in server order wins, as it does on the device.
+Conflicting answers from two technicians who had not seen each other's answer are recorded as conflicts by the fold: the later answer still shows, but is not scored and blocks submission until the conflict is settled (see [conflicts](../sync/protocol.md#conflicts)). The device preview shows the later answer.
 
 ## Tests
 
