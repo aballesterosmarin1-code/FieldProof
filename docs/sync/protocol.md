@@ -120,6 +120,8 @@ Checked by `apps/mobile/test/sync_test.dart` (airplane mode, app killed with and
 
 Two technicians can answer the same question while neither has seen the other's answer, typically both offline. The fold does not let the later answer silently win; it records a conflict (`ConflictTracker` in `functions/src/fold/foldEvents.ts`).
 
+Step-by-step sequences (offline disagreement, resolution, a stale resolver, a late device, concurrent reconnects) and the status table: [conflict semantics](conflicts.md).
+
 **Rule.** An answer *B* conflicts with an earlier answer *A* (in server order) to the same question when:
 
 - they come from different technicians,
@@ -173,7 +175,7 @@ The fold ignores a resolution (`conflict_not_open`) unless it names the conflict
 | `unknown_candidate` (`invalid-argument`) | The event is not one of the conflict's candidates |
 | `already_resolved` | Another candidate was already chosen (`details.candidateEventId`) |
 
-Retries are safe: the marker is read first, so the same choice again returns the first event with `created: false`, before and after the fold, and two concurrent identical calls create one event. Checked by `functions/test/conflictResolution.test.ts` (two- and three-way conflicts, same-value and agreed conflicts, forged values, late answers after a resolution, replay, stale and refused calls) and `tests/rules/inspections.test.ts`.
+Retries are safe: the marker is read first, so the same choice again returns the first event with `created: false`, before and after the fold, and two concurrent identical calls create one event. Checked by `functions/test/conflictResolution.test.ts` (two- and three-way conflicts, same-value and agreed conflicts, forged values, late answers after a resolution, replay, stale and refused calls) and `tests/rules/inspections.test.ts`. End to end on the Firestore emulator, scripted second (and third) devices that queue answers offline and reconnect are covered by `functions/test/secondDevice.emulator.test.ts` (`npm run test:conflicts`).
 
 ## Cost
 

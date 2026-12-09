@@ -131,4 +131,4 @@ cd apps/console && flutter run -d chrome   # web console
 cd apps/mobile && flutter run              # technician app on a device or emulator
 ```
 
-Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md).
+Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md), [conflict semantics](docs/sync/conflicts.md).
