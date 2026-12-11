@@ -51,7 +51,7 @@ decompression bombs).
 | Captured photo, not uploaded yet | device, app support folder + `photo_queue.sqlite` | until uploaded, retaken or dismissed | mobile `PhotoQueue` (deletes the file after upload) |
 | Photo refused by the Storage rules | device | until **Retry now** or **Dismiss** on the sync status screen | mobile `PhotoQueue` |
 | Upload (original file with its metadata) | Storage `…/uploads/{photoId}` | minutes: deleted by the photo function after the check, accepted or not | `onPhotoUploaded` |
-| Upload the function never processed (crash, outage) | same | **7 days**, then deleted | planned: Storage lifecycle rule on `uploads/` in staging (roadmap week 8) |
+| Upload the function never processed (crash, outage) | same | **7 days**, then deleted | planned: scheduled sweeper with the retention job (roadmap week 12) — Cloud Storage lifecycle rules match name prefixes only and uploads sit under `orgs/{org}/inspections/{id}/`, so a bucket rule cannot select them. Staging keeps deleted objects restorable for 7 days (soft delete, `infra/staging`) |
 | Rejected photo record (reason code, no image) | Firestore `photos/{photoId}` | as long as the inspection | — |
 | Accepted photo + thumbnail (cleaned) | Storage `…/photos/{photoId}/` + Firestore record | while the inspection is open, then **24 months after approval** by default; an org may ask for a different period | planned: retention job with the privacy notice (roadmap week 12) |
 

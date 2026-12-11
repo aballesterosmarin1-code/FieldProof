@@ -79,6 +79,7 @@ fieldproof/
 ├── firebase/                  # security rules, indexes, emulator config
 ├── fixtures/                  # golden scoring fixtures and synthetic seed data
 ├── tests/                     # rules, functions and end-to-end tests
+├── infra/staging/             # Terraform for the staging Firebase project
 └── docs/                      # architecture decisions, sync protocol, runbooks
 ```
 
@@ -131,4 +132,4 @@ cd apps/console && flutter run -d chrome   # web console
 cd apps/mobile && flutter run              # technician app on a device or emulator
 ```
 
-Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md), [conflict semantics](docs/sync/conflicts.md), [photo pipeline](docs/photos/pipeline.md), [photo policy](docs/photos/policy.md).
+Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md), [conflict semantics](docs/sync/conflicts.md), [photo pipeline](docs/photos/pipeline.md), [photo policy](docs/photos/policy.md), [submission and review](docs/inspections/submission-and-review.md), [staging setup, deployment and rollback](docs/operations/staging.md).

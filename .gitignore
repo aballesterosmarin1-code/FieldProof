@@ -19,3 +19,10 @@ functions/lib/
 .firebase/
 *-debug.log
 firebase-export-*/
+
+# Terraform (infra/staging): providers, state and real variable values
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
