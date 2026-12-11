@@ -76,6 +76,20 @@ final class FirebaseInspectionRepository implements InspectionRepository {
           );
 
   @override
+  Stream<List<PhotoRecord>> watchPhotoRecords(
+    String orgId,
+    String inspectionId,
+  ) => _firestore
+      .collection('orgs/$orgId/inspections/$inspectionId/photos')
+      .snapshots()
+      .map(
+        (snapshot) => [
+          for (final doc in snapshot.docs)
+            ?PhotoRecord.fromMap(doc.id, _plain(doc.data())),
+        ],
+      );
+
+  @override
   Future<EventWriteOutcome> appendEvent(
     String orgId,
     String inspectionId,

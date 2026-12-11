@@ -1,8 +1,8 @@
 # Photo pipeline
 
 How a photo goes from the technician's camera to a stored, metadata-free
-JPEG. The photo policy (what may be photographed, retention) and the photo
-status in the runner and console come with the next steps of roadmap week 7.
+JPEG. What may be photographed and how long photos are kept is in the
+[photo policy](policy.md).
 
 ```mermaid
 sequenceDiagram
@@ -69,7 +69,11 @@ Assignment and status are read from the inspection document with
 ## The function
 
 `onPhotoUploaded` (`functions/src/photos/`) runs for every finalized object
-and ignores anything outside `uploads/`.
+and ignores anything outside `uploads/`. Object names must match
+`orgs/{org}/inspections/{id}/uploads/{ULID}` exactly, with the org ID in
+the claims' format and a plain inspection ID, so names with `.`/`..`
+segments, encoded slashes, spaces or suffixes are ignored before any path
+is built from them. Assignment is checked in the org of the path.
 
 1. **Idempotency.** Storage events arrive at least once. If
    `photos/{photoId}` exists, or the upload is already gone, it only removes
@@ -89,8 +93,10 @@ and ignores anything outside `uploads/`.
    orientation, scaled to at most 2048 px (photo) and 320 px (thumbnail) and
    encoded again as JPEG (quality 82). Nothing from the original file is
    copied: no EXIF (camera, owner, time), GPS, XMP, IPTC, ICC profile,
-   comments or embedded thumbnails. The tests check that no APP1/APP13
-   segment remains.
+   comments, embedded thumbnails or data appended after the image; CMYK
+   photos are stored as sRGB. `photos.test.ts` and `photoAbuse.test.ts`
+   check that no APP1, APP13, APP14, APP15 or COM segment and none of the
+   hidden text remains.
 5. **Record.** `photos/{photoId}` holds `status`, `questionId`,
    `uploadedBy`, `uploadedAt` and either the paths, size, SHA-256 and
    dimensions (`accepted`) or the `reason` (`rejected`). It is readable by
@@ -100,3 +106,19 @@ and ignores anything outside `uploads/`.
 The function runs with 1 GiB memory and a 120 s timeout. Accepted photos do
 not count towards required photos in the fold yet; that comes with
 submission.
+
+## Photo status
+
+- **Runner.** Under the photo button the technician sees the state of the
+  question's newest photo: *waiting to upload* (on the device), *uploaded,
+  being checked* (left the device, no record yet), *Photo accepted*, or
+  *Photo refused:* with the reason in plain words
+  (`PhotoRejectionReason.message`) and a retake hint when a retake can
+  help. The status comes from the live `photos/` records, so it also shows
+  photos uploaded in an earlier session.
+- **Console.** Assignments → Inspections lists the latest inspections;
+  **Photos** opens the gallery: photos grouped by question in template
+  order (oldest first), accepted ones as thumbnails that open the full
+  cleaned photo with its size and SHA-256, refused uploads with the reason,
+  uploader and time. The console reads thumbnails and photos from Cloud
+  Storage under the rules above.

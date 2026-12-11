@@ -39,9 +39,10 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
   /// yet, so answers appear at once even before the cache reports them.
   final Map<String, StoredEvent> _local = {};
 
-  /// Questions photographed from this screen (uploaded photos leave the
-  /// queue, so the queue alone does not tell).
-  final Set<String> _photographed = {};
+  /// Newest photo ID per question seen in the device queue from this
+  /// screen. Uploaded photos leave the queue, so this is what ties the
+  /// server's record to the photo just taken.
+  final Map<String, String> _lastQueued = {};
 
   String get _orgId => widget.session.membership.orgId;
 
@@ -56,9 +57,6 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
           retake: retake,
         );
     if (!mounted) return;
-    if (result == PhotoTakeResult.queued) {
-      setState(() => _photographed.add(questionId));
-    }
     final message = switch (result) {
       PhotoTakeResult.queued => null,
       PhotoTakeResult.cancelled => null,
@@ -73,6 +71,31 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     }
+  }
+
+  /// The photo button of [questionId] with the state of its newest photo:
+  /// still on the device, uploaded and being checked, or the server's
+  /// decision.
+  PhotoControl _photoControl(
+    String questionId, {
+    required List<PendingPhoto> queued,
+    required PhotoRecord? latest,
+    required Map<String, PhotoRecord> recordsById,
+  }) {
+    if (queued.isNotEmpty) {
+      _lastQueued[questionId] = queued
+          .map((p) => p.photoId)
+          .reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
+    }
+    final last = _lastQueued[questionId];
+    final record = last == null ? latest : recordsById[last];
+    return PhotoControl(
+      key: ValueKey('photo-$questionId'),
+      queued: queued,
+      record: record,
+      checking: last != null && queued.isEmpty && record == null,
+      onTake: (retake) => unawaited(_takePhoto(questionId, retake: retake)),
+    );
   }
 
   /// The live inspection (status and revision change on the server).
@@ -206,6 +229,11 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
       orgId: _orgId,
       uid: widget.session.uid,
     );
+    final records =
+        ref.watch(photoRecordsProvider((_orgId, inspection.id))).value ??
+        const <PhotoRecord>[];
+    final latestRecords = latestPhotoPerQuestion(records);
+    final recordsById = {for (final r in records) r.photoId: r};
     final now = ref.watch(clockProvider);
     final preview = scoreInspection(
       template,
@@ -246,17 +274,16 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
             enabled: editable,
             photoControl:
                 editable && template.requiredPhotos.contains(question.id)
-                ? PhotoControl(
-                    key: ValueKey('photo-${question.id}'),
+                ? _photoControl(
+                    question.id,
                     queued: [
                       for (final p in photos)
                         if (p.inspectionId == inspection.id &&
                             p.questionId == question.id)
                           p,
                     ],
-                    taken: _photographed.contains(question.id),
-                    onTake: (retake) =>
-                        unawaited(_takePhoto(question.id, retake: retake)),
+                    latest: latestRecords[question.id],
+                    recordsById: recordsById,
                   )
                 : null,
             onAnswer: (value) {
@@ -497,54 +524,90 @@ class QuestionCard extends StatelessWidget {
   }
 }
 
-/// Take or retake the photo of a question, with its upload state on this
-/// device. Photos leave this list once uploaded.
+/// Take or retake the photo of a question, with the state of its newest
+/// photo: waiting on the device, uploaded and being checked, or accepted
+/// or refused by the server's photo check.
 class PhotoControl extends StatelessWidget {
   const PhotoControl({
     super.key,
     required this.queued,
-    required this.taken,
     required this.onTake,
+    this.record,
+    this.checking = false,
   });
 
   /// This question's photos still on the device.
   final List<PendingPhoto> queued;
 
-  /// A photo was taken from this screen (it may have uploaded already).
-  final bool taken;
+  /// The server's record of the newest uploaded photo, if any.
+  final PhotoRecord? record;
+
+  /// The newest photo left the device but has no record yet.
+  final bool checking;
 
   /// Opens the camera; `true` replaces photos not uploaded yet.
   final void Function(bool retake) onTake;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final waiting = queued
         .where((p) => p.state == PendingPhotoState.waiting)
         .length;
     final refused = queued.length - waiting;
-    final retake = taken || queued.isNotEmpty;
-    return Wrap(
-      spacing: 12,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final record = queued.isEmpty && !checking ? this.record : null;
+    final retake = queued.isNotEmpty || checking || this.record != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OutlinedButton.icon(
-          onPressed: () => onTake(retake),
-          icon: const Icon(Icons.photo_camera_outlined),
-          label: Text(retake ? 'Retake photo' : 'Take photo'),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => onTake(retake),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text(retake ? 'Retake photo' : 'Take photo'),
+            ),
+            if (waiting > 0)
+              Text(
+                waiting == 1
+                    ? 'Photo waiting to upload'
+                    : '$waiting photos waiting to upload',
+              ),
+            if (refused > 0)
+              Text(
+                'Upload refused. Retake the photo.',
+                style: TextStyle(color: colors.error),
+              ),
+            if (checking) const Text('Photo uploaded, being checked'),
+            if (record != null && record.isAccepted)
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_circle_outline, size: 18),
+                  SizedBox(width: 4),
+                  Text('Photo accepted'),
+                ],
+              ),
+          ],
         ),
-        if (waiting > 0)
-          Text(
-            waiting == 1
-                ? 'Photo waiting to upload'
-                : '$waiting photos waiting to upload',
+        if (record?.reason case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Photo refused: ${reason.message}'
+              '${reason.retakeHelps ? ' Retake the photo.' : ''}',
+              style: TextStyle(color: colors.error),
+            ),
           ),
-        if (refused > 0)
-          Text(
-            'Upload refused. Retake the photo.',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        if (queued.isEmpty && taken) const Text('Photo uploaded'),
+        const SizedBox(height: 4),
+        Text(
+          'Photograph the equipment only: no people, faces, vehicle plates '
+          'or documents with personal details.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       ],
     );
   }

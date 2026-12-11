@@ -390,6 +390,54 @@ void main() {
     });
   });
 
+  testWidgets('the runner shows the server decision on earlier photos', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 8000);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final repo = FakeInspectionRepository(assignments: [inspection('i1')]);
+    // Uploaded in an earlier session: the device queue is empty.
+    repo.setPhotoRecords('i1', [
+      PhotoRecord(
+        photoId: '01JFPH0T0000000000000000AA',
+        status: PhotoRecordStatus.rejected,
+        questionId: 'seal_condition',
+        uploadedBy: 'u1',
+        uploadedAt: start,
+        processedAt: start,
+        reason: PhotoRejectionReason.inspectionClosed,
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...overrides(MemoryPhotoQueueStore()),
+          inspectionRepositoryProvider.overrideWithValue(repo),
+          syncQueueStoreProvider.overrideWithValue(
+            MemorySyncQueueStore(installId: 'dev-test'),
+          ),
+        ],
+        child: MaterialApp(
+          home: RunnerPage(
+            session: session,
+            inspection: inspection('i1'),
+            asset: extinguisher,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // A closed inspection: retaking would not help, so it is not suggested.
+    expect(
+      find.text(
+        'Photo refused: The inspection was already submitted or closed.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Retake photo'), findsOneWidget);
+  });
+
   testWidgets('the runner takes and retakes the required photo', (
     tester,
   ) async {
@@ -441,8 +489,49 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pump();
-    expect(find.text('Photo uploaded'), findsOneWidget);
+    expect(find.text('Photo uploaded, being checked'), findsOneWidget);
     expect(find.text('Retake photo'), findsOneWidget);
+
+    // The server's record of an older photo does not hide the new one.
+    final first = uploader.uploads.single.photoId;
+    PhotoRecord record(String id, {String? reason}) => PhotoRecord(
+      photoId: id,
+      status: reason == null
+          ? PhotoRecordStatus.accepted
+          : PhotoRecordStatus.rejected,
+      questionId: 'seal_condition',
+      uploadedBy: 'u1',
+      uploadedAt: start,
+      processedAt: start,
+      reason: reason == null ? null : PhotoRejectionReason.fromWire(reason),
+      photoPath: 'p.jpg',
+      thumbPath: 't.jpg',
+    );
+    Future<void> serverHas(List<PhotoRecord> records) async {
+      await tester.runAsync(() async {
+        repo.setPhotoRecords('i1', records);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+    }
+
+    await serverHas([record('00OLDERPHOTO000000000000AA', reason: 'not_jpeg')]);
+    expect(find.text('Photo uploaded, being checked'), findsOneWidget);
+    expect(find.textContaining('Photo refused'), findsNothing);
+
+    await serverHas([record(first, reason: 'unreadable')]);
+    expect(
+      find.text(
+        'Photo refused: The photo was damaged and could not be read. '
+        'Retake the photo.',
+      ),
+      findsOneWidget,
+    );
+
+    await serverHas([record(first)]);
+    expect(find.text('Photo accepted'), findsOneWidget);
+    expect(find.textContaining('Photo refused'), findsNothing);
+    expect(find.textContaining('no people, faces'), findsOneWidget);
 
     camera.shots.add([0x89, 0x50, 0x4e, 0x47]);
     await tester.runAsync(() async {

@@ -226,6 +226,51 @@ describe("photo uploads", () => {
   });
 });
 
+describe("upload path spoofing", () => {
+  it("refuses another org's inspection even when it lists the same user ID", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "orgs/globex/inspections/insp_open"), inspection(["u-luis"], "in_progress"));
+    });
+    const path = `orgs/globex/inspections/insp_open/uploads/${nextId()}`;
+    const metadata = { contentType: "image/jpeg", customMetadata: { questionId: "seal_condition", uploadedBy: "u-luis" } };
+    await assertFails(uploadBytes(ref(luis(), path), photo, metadata));
+    // The globex technician with that ID is let in: access follows the
+    // claims and the path's own inspection, never the uploader's org.
+    await assertSucceeds(
+      uploadBytes(ref(env.authenticatedContext("u-luis", otherOrgClaims.technician).storage(), path), photo, metadata),
+    );
+  });
+
+  it.each([
+    (id: string) => `${INSPECTION}/uploads/${id}/extra`,
+    (id: string) => `${INSPECTION}/uploads/${id}.jpg`,
+    (id: string) => `${INSPECTION}/upload/${id}`,
+    (id: string) => `${INSPECTION}/photos/${id}/photo.jpg`,
+    (id: string) => `${INSPECTION}/photos/${id}/thumb.jpg`,
+    (id: string) => `orgs/acme/inspections/insp_open/events/${id}`,
+    (id: string) => `orgs/acme/uploads/${id}`,
+  ])("refuses a well-formed upload written to %s", async (pathFor) => {
+    const path = pathFor(nextId());
+    await assertFails(
+      uploadBytes(ref(luis(), path), photo, {
+        contentType: "image/jpeg",
+        customMetadata: { questionId: "seal_condition", uploadedBy: "u-luis" },
+      }),
+    );
+  });
+
+  it.each(["IMAGE/JPEG", "image/jpg", "image/pjpeg", " image/jpeg"])(
+    "refuses the content type %j (only the exact image/jpeg passes)",
+    async (contentType) => {
+      await assertFails(upload(luis(), { contentType }));
+    },
+  );
+
+  it("refuses an uploader that differs only in case", async () => {
+    await assertFails(upload(luis(), { metadata: { questionId: "seal_condition", uploadedBy: "U-LUIS" } }));
+  });
+});
+
 describe("processed photos", () => {
   it.each([photoPath, thumbPath])("assignees, supervisors and admins read %s", async (path) => {
     for (const context of [

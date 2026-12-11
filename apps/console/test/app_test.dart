@@ -2,12 +2,14 @@ import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_auth/testing.dart';
 import 'package:fieldproof_console/app.dart';
 import 'package:fieldproof_console/conflicts/conflict_repository.dart';
+import 'package:fieldproof_console/photos/photo_repository.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_conflict_repository.dart';
+import 'support/fake_photo_repository.dart';
 
 ActiveSession _session(Role role) => ActiveSession(
   uid: 'u1',
@@ -23,6 +25,7 @@ Future<void> _pumpApp(WidgetTester tester, FakeAuthGateway gateway) async {
     ProviderScope(
       overrides: [
         authGatewayProvider.overrideWithValue(gateway),
+        photoRepositoryProvider.overrideWithValue(FakePhotoRepository()),
         conflictRepositoryProvider.overrideWithValue(FakeConflictRepository()),
       ],
       child: const FieldProofConsoleApp(),

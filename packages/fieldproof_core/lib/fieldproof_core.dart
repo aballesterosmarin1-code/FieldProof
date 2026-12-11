@@ -13,6 +13,7 @@ export 'src/inspections/signature.dart';
 export 'src/inspections/ulid.dart';
 export 'src/navigation.dart';
 export 'src/photos/photo_queue.dart';
+export 'src/photos/photo_record.dart';
 export 'src/role.dart';
 export 'src/session.dart';
 export 'src/sync/sync_queue.dart';

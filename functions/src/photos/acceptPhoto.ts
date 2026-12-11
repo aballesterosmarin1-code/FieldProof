@@ -5,8 +5,14 @@ import { processPhoto, type PhotoRejection } from "./processPhoto.js";
  * create an object here once; nobody can read it, and this function removes
  * it after processing. The photo ID is the device's ULID, so a retried
  * upload of the same photo lands on the same path.
+ *
+ * Org IDs follow `ORG_ID_PATTERN` and inspection IDs are plain tokens, so
+ * object names with `.`/`..` segments, encoded slashes or other characters
+ * never reach a Firestore or Storage path built from them; such objects are
+ * ignored (the rules never let a client create them).
  */
-export const UPLOAD_PATH = /^orgs\/([^/]+)\/inspections\/([^/]+)\/uploads\/([0-7][0-9A-HJKMNP-TV-Z]{25})$/;
+export const UPLOAD_PATH =
+  /^orgs\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/inspections\/([A-Za-z0-9_-]{1,128})\/uploads\/([0-7][0-9A-HJKMNP-TV-Z]{25})$/;
 
 /** Paths of an accepted photo and its thumbnail, readable per the rules. */
 export function photoPaths(orgId: string, inspectionId: string, photoId: string) {

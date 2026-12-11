@@ -71,7 +71,9 @@ export async function processPhoto(input: Buffer): Promise<ProcessResult> {
   };
   let meta: sharp.Metadata;
   try {
-    meta = await sharp(input, options).metadata();
+    // Reading the header decodes no pixels, so it runs without the pixel
+    // limit; a too large image is then reported as such, not as unreadable.
+    meta = await sharp(input, { ...options, limitInputPixels: false }).metadata();
   } catch {
     return { ok: false, reason: "unreadable" };
   }
