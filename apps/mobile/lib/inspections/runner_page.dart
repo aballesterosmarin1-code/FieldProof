@@ -10,14 +10,16 @@ import '../sync/sync_status_page.dart';
 import 'inspection_repository.dart';
 import 'labels.dart';
 import 'signature_pad.dart';
+import 'submission.dart';
 
 /// Runs one inspection's checklist.
 ///
 /// Every answer, note and signature is saved at once as a new event (there
 /// is no save button for the whole form), so nothing is lost if the app is
 /// closed. Writes go to Firestore's local cache first and sync when the
-/// device is online. The score shown is the Dart preview; the server's
-/// result is final.
+/// device is online. The score shown is the Dart preview (counting photos
+/// the server accepted); the server's result is final. Submitting needs a
+/// connection: the `submitInspection` callable checks everything again.
 class RunnerPage extends ConsumerStatefulWidget {
   const RunnerPage({
     super.key,
@@ -45,6 +47,48 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
   final Map<String, String> _lastQueued = {};
 
   String get _orgId => widget.session.membership.orgId;
+
+  bool _submitting = false;
+  SubmitRefused? _refusal;
+  SubmitResult? _submitted;
+
+  Future<void> _submit(Inspection inspection) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Submit this inspection?'),
+        content: const Text(
+          'After submitting, nobody can change the answers, notes, photos '
+          'or signature. A supervisor reviews the result.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _submitting = true;
+      _refusal = null;
+    });
+    try {
+      final result = await ref
+          .read(submissionServiceProvider)
+          .submit(inspectionId: inspection.id, revision: inspection.revision);
+      if (mounted) setState(() => _submitted = result);
+    } on SubmitRefused catch (refusal) {
+      if (mounted) setState(() => _refusal = refusal);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
   Future<void> _takePhoto(String questionId, {required bool retake}) async {
     final result = await ref
@@ -235,10 +279,19 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
     final latestRecords = latestPhotoPerQuestion(records);
     final recordsById = {for (final r in records) r.photoId: r};
     final now = ref.watch(clockProvider);
+    final input = state.scoringInput(localDate(now()));
     final preview = scoreInspection(
       template,
-      state.scoringInput(localDate(now())),
+      ScoringInput(
+        answers: input.answers,
+        photos: {
+          for (final r in records)
+            if (r.isAccepted) ?r.questionId,
+        },
+        completedOn: input.completedOn,
+      ),
     );
+    final queuedHere = photos.where((p) => p.inspectionId == inspection.id);
     final textTheme = Theme.of(context).textTheme;
 
     return ListView(
@@ -250,7 +303,13 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
           'Due ${formatDue(inspection.dueAt)} · '
           '${statusLabel(inspection.status)} · v${template.version}',
         ),
-        if (!editable)
+        if (_submitted case final submitted?)
+          _Banner(
+            'Submitted. Server result: ${serverResultLabel(submitted.result)}'
+            '${submitted.reinspectionDue == null ? '' : ' · next inspection ${submitted.reinspectionDue}'}.',
+            icon: Icons.task_alt,
+          )
+        else if (!editable)
           const _Banner(
             'This inspection can no longer be changed.',
             icon: Icons.lock_outline,
@@ -350,7 +409,94 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
               ),
             ),
           ),
+        if (editable && _submitted == null) ...[
+          const SizedBox(height: 24),
+          SubmitCard(
+            waitingFor: switch (()) {
+              _ when state.pendingCount > 0 =>
+                'Waiting until every change has reached the server.',
+              _ when queuedHere.isNotEmpty =>
+                'Waiting until every photo has uploaded.',
+              _ when stored.length != inspection.revision =>
+                'The server is still checking the latest answers.',
+              _ => null,
+            },
+            busy: _submitting,
+            refusal: _refusal,
+            questionPrompt: (id) => template.question(id)?.prompt ?? id,
+            onSubmit: () => unawaited(_submit(inspection)),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Submission: enabled once everything has synced; explains a refusal.
+class SubmitCard extends StatelessWidget {
+  const SubmitCard({
+    super.key,
+    required this.waitingFor,
+    required this.busy,
+    required this.refusal,
+    required this.questionPrompt,
+    required this.onSubmit,
+  });
+
+  /// Why submitting must wait, or null when it may be tried.
+  final String? waitingFor;
+  final bool busy;
+  final SubmitRefused? refusal;
+  final String Function(String questionId) questionPrompt;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final refusal = this.refusal;
+    return Card(
+      key: const ValueKey('submit-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Submit', style: textTheme.titleLarge),
+            const SizedBox(height: 4),
+            const Text(
+              'The server checks every required answer and photo and '
+              'calculates the final result. Submitting needs a connection.',
+            ),
+            if (waitingFor != null) ...[
+              const SizedBox(height: 8),
+              Text(waitingFor!),
+            ],
+            if (refusal != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                refusal.reason.explanation,
+                key: const ValueKey('submit-refusal'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              for (final id in refusal.missingRequired)
+                Text('• Answer missing: ${questionPrompt(id)}'),
+              for (final id in refusal.missingPhotos)
+                Text('• Photo missing: ${questionPrompt(id)}'),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: waitingFor == null && !busy ? onSubmit : null,
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
+              label: const Text('Submit inspection'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

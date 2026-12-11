@@ -17,6 +17,11 @@ import {
   assignInspection as assignInspectionHandler,
   type AssignmentStore,
 } from "./inspections/assignInspection.js";
+import { adminSubmissionStore } from "./inspections/submissionStore.js";
+import {
+  submitInspection as submitInspectionHandler,
+  type SubmissionStore,
+} from "./inspections/submitInspection.js";
 import { adminTemplateStore } from "./templates/adminStore.js";
 import {
   publishTemplateVersion as publishTemplateVersionHandler,
@@ -53,6 +58,16 @@ export const assignInspection = onCall((request) =>
   assignInspectionHandler(request, (assignmentStore ??= adminAssignmentStore())),
 );
 
+let submissionStore: SubmissionStore | undefined;
+
+/**
+ * Assigned technicians: submits an inspection after the server re-folds the
+ * log and scores it with accepted photos. Idempotent per revision.
+ */
+export const submitInspection = onCall((request) =>
+  submitInspectionHandler(request, (submissionStore ??= adminSubmissionStore())),
+);
+
 let conflictStore: ConflictStore | undefined;
 
 /**
@@ -77,7 +92,7 @@ export const onEventCreated = onDocumentCreated(
     const result = await foldInspection((foldStore ??= adminFoldStore()), orgId, inspectionId);
     // IDs and outcome only: event values may contain personal notes.
     const entry = { orgId, inspectionId, eventId, ...result };
-    if (result.outcome === "folded" || result.outcome === "unchanged") logger.info("fold", entry);
+    if (result.outcome === "folded" || result.outcome === "unchanged" || result.outcome === "closed") logger.info("fold", entry);
     else logger.warn("fold skipped", entry);
   },
 );

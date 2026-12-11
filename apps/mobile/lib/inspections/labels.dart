@@ -49,3 +49,11 @@ String resultLabel(InspectionResult result) => switch (result) {
   InspectionResult.fail => 'Fail',
   InspectionResult.incomplete => 'Incomplete',
 };
+
+/// The server's result wire name in words (`submitInspection`).
+String serverResultLabel(String wireName) => switch (wireName) {
+  'pass' => 'Pass',
+  'pass_with_findings' => 'Pass with findings',
+  'fail' => 'Fail',
+  _ => wireName,
+};

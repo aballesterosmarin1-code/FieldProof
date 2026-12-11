@@ -10,6 +10,8 @@ import 'conflicts/conflict_repository.dart';
 import 'conflicts/firebase_conflict_repository.dart';
 import 'photos/firebase_photo_repository.dart';
 import 'photos/photo_repository.dart';
+import 'review/firebase_review_repository.dart';
+import 'review/review_repository.dart';
 import 'templates/firebase_template_repository.dart';
 import 'templates/template_repository.dart';
 
@@ -39,6 +41,9 @@ Future<void> main() async {
         ),
         photoRepositoryProvider.overrideWithValue(
           FirebasePhotoRepository(firestore, storage),
+        ),
+        reviewRepositoryProvider.overrideWithValue(
+          FirebaseReviewRepository(firestore),
         ),
         templateRepositoryProvider.overrideWithValue(
           FirebaseTemplateRepository(firestore, functions),

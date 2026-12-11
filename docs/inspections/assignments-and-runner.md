@@ -70,8 +70,8 @@ Every new event triggers `onEventCreated` (`functions/src/fold/`), which rebuild
 - **Answers:** only assignees' events count. An answer must name a question of the inspection's template version and be valid for it (type, options, bounds, length); the last valid answer wins. Each folded answer records its `eventId`, `authorUid` and the `revision` it was applied at.
 - **Notes and signatures:** checked as the rules do; `noteCount` and the latest valid `signature` are stored.
 - **Ignored events** stay in the log and are listed in `fold.ignoredEvents` with a reason: `malformed`, `not_assignee` (for example a technician who was removed), `unknown_question`, `invalid_value` or `unsupported_type` (photo references and submission are folded with their own milestones).
-- **Status:** an open inspection becomes `in_progress` with its first accepted event. Submitted and approved inspections keep their status.
-- **Preview score:** `result`, `score` and the full `scoring` come from the authoritative TypeScript engine. Until submission, the completion date is the org-local date (the org's `timezone`, UTC if unset) of the last accepted event; it sets the preview re-inspection date. Required photos stay missing until photos are folded.
+- **Status:** an open inspection becomes `in_progress` with its first accepted event. Once an inspection is submitted (or approved) the fold leaves it alone (`closed`), so a redelivered trigger cannot replace the authoritative result with the preview; see [submission and review](submission-and-review.md).
+- **Preview score:** `result`, `score` and the full `scoring` come from the authoritative TypeScript engine. Until submission, the completion date is the org-local date (the org's `timezone`, UTC if unset) of the last accepted event; it sets the preview re-inspection date. Photos are not part of the fold, so on the inspection document required photos stay missing until submission scores them; the device preview counts the photos the server accepted.
 
 | Field | Written by the fold |
 |---|---|

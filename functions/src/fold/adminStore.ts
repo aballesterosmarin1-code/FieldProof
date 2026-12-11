@@ -5,10 +5,10 @@ import type { FoldStore } from "./foldInspection.js";
 import { FOLD_VERSION } from "./foldEvents.js";
 
 /** Fields the server adds to a stored template version; not part of the template. */
-const TEMPLATE_SERVER_FIELDS = ["publishedAt", "publishedBy"];
+export const TEMPLATE_SERVER_FIELDS = ["publishedAt", "publishedBy"];
 
 /** Firestore timestamps become `Date`s; everything else is passed through. */
-function plain(data: Record<string, unknown>): Record<string, unknown> {
+export function plain(data: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(data).map(([key, value]) => [key, value instanceof Timestamp ? value.toDate() : value]),
   );

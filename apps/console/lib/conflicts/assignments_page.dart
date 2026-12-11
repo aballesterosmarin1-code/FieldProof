@@ -4,20 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../photos/photo_gallery_page.dart';
 import '../photos/photo_repository.dart';
-import 'conflict_repository.dart';
-import 'conflict_resolver_page.dart';
+import '../review/review_queue.dart';
 
-/// The org's inspections with open conflicts, live from Firestore.
-final inspectionsWithConflictsProvider = StreamProvider.autoDispose
-    .family<List<InspectionWithConflicts>, String>(
-      (ref, orgId) => ref
-          .watch(conflictRepositoryProvider)
-          .watchInspectionsWithConflicts(orgId),
-    );
-
-/// Console area "Assignments" (supervisors and admins): the sync conflicts
-/// waiting for a decision and the latest inspections with their photo
-/// galleries; assigning from the console comes with the review queue.
+/// Console area "Assignments" (supervisors and admins): the review queue
+/// (submitted, conflicts, overdue) and the latest inspections with their
+/// photo galleries.
 class AssignmentsPage extends ConsumerWidget {
   const AssignmentsPage({super.key, required this.session});
 
@@ -26,9 +17,6 @@ class AssignmentsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
-    final inspections = ref.watch(
-      inspectionsWithConflictsProvider(session.orgId),
-    );
     final recent = ref.watch(recentInspectionsProvider(session.orgId));
 
     return ListView(
@@ -43,53 +31,7 @@ class AssignmentsPage extends ConsumerWidget {
         const SizedBox(height: 16),
         Text(ConsoleArea.assignments.description, style: textTheme.bodyLarge),
         const SizedBox(height: 24),
-        Text('Sync conflicts', style: textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(
-          'Two technicians answered the same question differently without '
-          'seeing each other\'s answer. These answers are not scored and the '
-          'inspection cannot be submitted until you choose one.',
-          style: textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 12),
-        switch (inspections) {
-          AsyncData(value: final list) when list.isEmpty => const Text(
-            'No open conflicts.',
-          ),
-          AsyncData(value: final list) => Card(
-            child: Column(
-              children: [
-                for (final inspection in list)
-                  ListTile(
-                    key: ValueKey('conflicts-${inspection.inspectionId}'),
-                    leading: const Icon(Icons.call_split),
-                    title: Text('Asset ${inspection.assetId}'),
-                    subtitle: Text(
-                      '${_count(inspection.openConflicts)} · '
-                      '${inspection.templateId} v${inspection.templateVersion}'
-                      ' · ${inspection.assignees.join(', ')}',
-                    ),
-                    trailing: FilledButton.tonal(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ConflictResolverPage(
-                            orgId: session.orgId,
-                            inspection: inspection,
-                          ),
-                        ),
-                      ),
-                      child: const Text('Resolve'),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          AsyncError() => const Text(
-            'Conflicts could not be loaded. Check your connection and reload '
-            'the page.',
-          ),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+        ReviewQueue(session: session),
         const SizedBox(height: 32),
         Text('Inspections', style: textTheme.titleLarge),
         const SizedBox(height: 4),
@@ -141,7 +83,4 @@ class AssignmentsPage extends ConsumerWidget {
       ],
     );
   }
-
-  static String _count(int n) =>
-      n == 1 ? '1 open conflict' : '$n open conflicts';
 }

@@ -8,6 +8,7 @@ import 'package:fieldproof_console/app.dart';
 import 'package:fieldproof_console/conflicts/conflict_repository.dart';
 import 'package:fieldproof_console/photos/photo_gallery_page.dart';
 import 'package:fieldproof_console/photos/photo_repository.dart';
+import 'package:fieldproof_console/review/review_repository.dart';
 import 'package:fieldproof_console/templates/template_repository.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_conflict_repository.dart';
+import 'support/fake_review_repository.dart';
 import 'support/fake_photo_repository.dart';
 import 'support/fake_template_repository.dart';
 
@@ -86,6 +88,7 @@ Future<FakePhotoRepository> _pump(WidgetTester tester) async {
         authGatewayProvider.overrideWithValue(
           FakeAuthGateway(initial: _supervisor),
         ),
+        reviewRepositoryProvider.overrideWithValue(FakeReviewRepository()),
         conflictRepositoryProvider.overrideWithValue(FakeConflictRepository()),
         photoRepositoryProvider.overrideWithValue(photos),
         templateRepositoryProvider.overrideWithValue(templates),

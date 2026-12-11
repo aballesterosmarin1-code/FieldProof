@@ -7,6 +7,7 @@ import 'package:fieldproof_console/app.dart';
 import 'package:fieldproof_console/conflicts/answer_text.dart';
 import 'package:fieldproof_console/conflicts/conflict_repository.dart';
 import 'package:fieldproof_console/photos/photo_repository.dart';
+import 'package:fieldproof_console/review/review_repository.dart';
 import 'package:fieldproof_console/templates/template_repository.dart';
 import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_conflict_repository.dart';
+import 'support/fake_review_repository.dart';
 import 'support/fake_photo_repository.dart';
 import 'support/fake_template_repository.dart';
 
@@ -86,12 +88,15 @@ Future<FakeConflictRepository> _open(
           FakeAuthGateway(initial: _supervisor),
         ),
         photoRepositoryProvider.overrideWithValue(FakePhotoRepository()),
+        reviewRepositoryProvider.overrideWithValue(FakeReviewRepository()),
         conflictRepositoryProvider.overrideWithValue(repo),
         templateRepositoryProvider.overrideWithValue(templates),
       ],
       child: const FieldProofConsoleApp(),
     ),
   );
+  await tester.pumpAndSettle();
+  await tester.tap(find.textContaining('Conflicts ('));
   await tester.pumpAndSettle();
   return repo;
 }
@@ -117,7 +122,8 @@ void main() {
   group('Assignments area', () {
     testWidgets('lists inspections with open conflicts', (tester) async {
       await _open(tester);
-      expect(find.text('Sync conflicts'), findsOneWidget);
+      expect(find.text('Review queue'), findsOneWidget);
+      expect(find.text('Conflicts (1)'), findsOneWidget);
       expect(find.text('Asset acme-asset-007'), findsOneWidget);
       expect(
         find.text('1 open conflict · extinguisher-quarterly v1 · luis, mara'),

@@ -128,6 +128,13 @@ final class FakeInspectionRepository implements InspectionRepository {
     (_events[inspectionId] ??= []).add(event);
   }
 
+  /// Seeds the stored events of [other]'s [inspectionId] into this one.
+  void copyEventsFrom(FakeInspectionRepository other, String inspectionId) {
+    for (final e in other._events[inspectionId] ?? const <StoredEvent>[]) {
+      addStored(inspectionId, e);
+    }
+  }
+
   /// Photo records per inspection; change with [setPhotoRecords].
   final Map<String, List<PhotoRecord>> _photos = {};
   final _photoChanges = StreamController<String>.broadcast();

@@ -183,8 +183,7 @@ What this protocol costs in Firestore reads and writes per inspection, and how t
 
 ## Not yet covered
 
-Photo files have their own durable queue and retry policy: [photo pipeline](../photos/pipeline.md).
+Photo files have their own durable queue and retry policy: [photo pipeline](../photos/pipeline.md). Submission is a callable, not an event, and needs a connection: [submission and review](../inspections/submission-and-review.md).
 
 
 - Photos of each candidate in the resolver (with the photo pipeline).
-- Submission events.
