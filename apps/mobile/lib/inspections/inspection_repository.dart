@@ -39,6 +39,13 @@ abstract interface class InspectionRepository {
     InspectionEventDraft draft,
   );
 
+  /// The server's photo records of the inspection (accepted or rejected
+  /// uploads), updated live; unsorted.
+  Stream<List<PhotoRecord>> watchPhotoRecords(
+    String orgId,
+    String inspectionId,
+  );
+
   /// Whether the device currently reaches the server: true while the
   /// technician's assignments come from the server, false while they come
   /// from the offline cache only.
@@ -102,4 +109,14 @@ final eventsProvider = StreamProvider.autoDispose
       (ref, key) =>
           ref.watch(inspectionRepositoryProvider).watchEvents(key.$1, key.$2),
       name: 'eventsProvider',
+    );
+
+/// Server photo records of one inspection, oldest first.
+final photoRecordsProvider = StreamProvider.autoDispose
+    .family<List<PhotoRecord>, (String, String)>(
+      (ref, key) => ref
+          .watch(inspectionRepositoryProvider)
+          .watchPhotoRecords(key.$1, key.$2)
+          .map(sortPhotoRecords),
+      name: 'photoRecordsProvider',
     );

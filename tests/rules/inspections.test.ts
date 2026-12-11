@@ -189,6 +189,43 @@ describe("conflicts", () => {
   });
 });
 
+describe("photo records", () => {
+  const PHOTO = `${OPEN}/photos/01JFPH0T000000000000000001`;
+  const record = { status: "accepted", questionId: "seal_condition", uploadedBy: "u-luis", reason: null };
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), PHOTO), record);
+      await setDoc(doc(ctx.firestore(), `${OTHER}/photos/01JFPH0T000000000000000002`), record);
+    });
+  });
+
+  it("have the inspection's readers: its assignees, supervisors and admins of the org", async () => {
+    await assertSucceeds(getDoc(doc(luis(), PHOTO)));
+    await assertSucceeds(getDocs(collection(marta(), `${OPEN}/photos`)));
+    await assertFails(getDocs(collection(luis(), `${OTHER}/photos`)));
+    for (const role of ["supervisor", "admin"] as const) {
+      const db = env.authenticatedContext(`u-${role}`, claims[role]).firestore();
+      await assertSucceeds(getDocs(collection(db, `${OTHER}/photos`)));
+    }
+    for (const db of [
+      env.authenticatedContext("u-globex", otherOrgClaims.admin).firestore(),
+      env.authenticatedContext("u-client", claims.clientViewer).firestore(),
+      env.unauthenticatedContext().firestore(),
+    ]) {
+      await assertFails(getDoc(doc(db, PHOTO)));
+    }
+  });
+
+  it("are never written by a client, so an upload cannot be marked accepted", async () => {
+    for (const db of [luis(), env.authenticatedContext("u-admin", claims.admin).firestore()]) {
+      await assertFails(setDoc(doc(db, `${OPEN}/photos/01JFPH0T000000000000000003`), record));
+      await assertFails(updateDoc(doc(db, PHOTO), { status: "rejected" }));
+      await assertFails(deleteDoc(doc(db, PHOTO)));
+    }
+  });
+});
+
 describe("appending events", () => {
   it("accepts answers of every type, notes and signatures from an assignee", async () => {
     for (const value of [true, 12, 7.5, "intact"]) {

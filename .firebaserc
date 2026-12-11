@@ -1,6 +1,23 @@
 {
   "projects": {
     "default": "demo-fieldproof",
-    "emulator": "demo-fieldproof"
+    "emulator": "demo-fieldproof",
+    "staging": "fieldproof-staging"
+  },
+  "targets": {
+    "demo-fieldproof": {
+      "storage": {
+        "photos": [
+          "demo-fieldproof.appspot.com"
+        ]
+      }
+    },
+    "fieldproof-staging": {
+      "storage": {
+        "photos": [
+          "fieldproof-staging-photos"
+        ]
+      }
+    }
   }
 }

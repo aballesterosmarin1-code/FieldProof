@@ -126,6 +126,15 @@ const conflictDoc = {
   digest: "0".repeat(64),
   foldVersion: 3,
 };
+const ACME_PHOTO = `${ACME_INSPECTION}/photos/01JF0000000000000000000010`;
+// As `onPhotoUploaded` stores a rejected upload.
+const photoDoc = {
+  status: "rejected",
+  questionId: "accessible",
+  uploadedBy: "u-luis",
+  uploadedAt: null,
+  reason: "not_jpeg",
+};
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -140,6 +149,7 @@ const baseDocs = [
   // An event its assignee wrote; dates are converted in beforeEach.
   { path: ACME_EVENT, data: eventDoc },
   { path: ACME_CONFLICT, data: conflictDoc },
+  { path: ACME_PHOTO, data: photoDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -265,6 +275,16 @@ const ACTIONS: Record<string, Operation[]> = {
         clientCreatedAt: Timestamp.now(),
         receivedAt: serverTimestamp(),
       }),
+  ],
+  "Read and list photo records of all the org's inspections": [
+    (db) => getDoc(doc(db, ACME_PHOTO)),
+    (db) => getDocs(collection(db, `${ACME_INSPECTION}/photos`)),
+  ],
+  // Written by the `onPhotoUploaded` function only.
+  "Create, change or delete a photo record": [
+    (db) => setDoc(doc(db, `${ACME_INSPECTION}/photos/01JF0000000000000000000011`), { ...photoDoc, status: "accepted" }),
+    (db) => updateDoc(doc(db, ACME_PHOTO), { status: "accepted", reason: null }),
+    (db) => deleteDoc(doc(db, ACME_PHOTO)),
   ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),

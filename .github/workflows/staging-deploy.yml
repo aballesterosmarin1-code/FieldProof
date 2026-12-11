@@ -1,0 +1,116 @@
+name: Deploy staging
+
+# Manual only: deploys Firestore rules and indexes, Storage rules and the
+# Cloud Functions from main to the staging project after the same checks CI
+# runs. Credentials come from Workload Identity Federation (infra/staging);
+# no key is stored in GitHub. Runbook: docs/operations/staging.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "What to deploy (firebase deploy --only)"
+        type: choice
+        default: "firestore:rules,firestore:indexes,storage,functions"
+        options:
+          - "firestore:rules,firestore:indexes,storage,functions"
+          - "firestore:rules,firestore:indexes,storage"
+          - "functions"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  deploy:
+    name: Check and deploy to staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment's variables come from `terraform output github_variables`;
+    # the identity provider only accepts tokens issued for this environment.
+    environment: staging
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Staging configuration present and consistent
+        env:
+          PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+          WIF_PROVIDER: ${{ vars.STAGING_WIF_PROVIDER }}
+          DEPLOYER_SA: ${{ vars.STAGING_DEPLOYER_SA }}
+        run: |
+          for name in PROJECT_ID WIF_PROVIDER DEPLOYER_SA; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable STAGING_${name} is not set on the staging environment"
+              exit 1
+            fi
+          done
+          alias_project=$(jq -r '.projects.staging' .firebaserc)
+          if [ "$alias_project" != "$PROJECT_ID" ]; then
+            echo "::error::.firebaserc maps staging to $alias_project, the environment to $PROJECT_ID"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: npm ci
+        working-directory: functions
+
+      # Never deploy what CI would reject: typecheck + unit tests + build,
+      # then every rules test on the emulators.
+      - name: Functions check
+        working-directory: functions
+        run: npm run check
+      - name: Rules tests on emulators
+        run: npm run test:rules
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.STAGING_WIF_PROVIDER }}
+          service_account: ${{ vars.STAGING_DEPLOYER_SA }}
+
+      - name: Deploy
+        env:
+          ONLY: ${{ inputs.only }}
+        run: npx firebase deploy --project staging --only "$ONLY" --non-interactive
+
+      - name: Health check
+        if: contains(inputs.only, 'functions')
+        env:
+          PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+        run: |
+          body=$(curl -sS --fail-with-body --retry 5 --retry-delay 10 --retry-all-errors \
+            -X POST "https://europe-west1-${PROJECT_ID}.cloudfunctions.net/health" \
+            -H 'Content-Type: application/json' -d '{"data":{}}')
+          echo "$body"
+          echo "$body" | jq -e '.result.status == "ok" and .result.emulator == false' > /dev/null
+
+      - name: Summary
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          {
+            echo "### Staging deploy"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Deployed: \`${ONLY}\`"
+            echo "- Rollback: docs/operations/staging.md#rollback"
+          } >> "$GITHUB_STEP_SUMMARY"

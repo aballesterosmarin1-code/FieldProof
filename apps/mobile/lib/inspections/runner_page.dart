@@ -4,19 +4,22 @@ import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../photos/photo_queue.dart';
 import '../sync/sync_queue.dart';
 import '../sync/sync_status_page.dart';
 import 'inspection_repository.dart';
 import 'labels.dart';
 import 'signature_pad.dart';
+import 'submission.dart';
 
 /// Runs one inspection's checklist.
 ///
 /// Every answer, note and signature is saved at once as a new event (there
 /// is no save button for the whole form), so nothing is lost if the app is
 /// closed. Writes go to Firestore's local cache first and sync when the
-/// device is online. The score shown is the Dart preview; the server's
-/// result is final.
+/// device is online. The score shown is the Dart preview (counting photos
+/// the server accepted); the server's result is final. Submitting needs a
+/// connection: the `submitInspection` callable checks everything again.
 class RunnerPage extends ConsumerStatefulWidget {
   const RunnerPage({
     super.key,
@@ -38,7 +41,106 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
   /// yet, so answers appear at once even before the cache reports them.
   final Map<String, StoredEvent> _local = {};
 
+  /// Newest photo ID per question seen in the device queue from this
+  /// screen. Uploaded photos leave the queue, so this is what ties the
+  /// server's record to the photo just taken.
+  final Map<String, String> _lastQueued = {};
+
   String get _orgId => widget.session.membership.orgId;
+
+  bool _submitting = false;
+  SubmitRefused? _refusal;
+  SubmitResult? _submitted;
+
+  Future<void> _submit(Inspection inspection) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Submit this inspection?'),
+        content: const Text(
+          'After submitting, nobody can change the answers, notes, photos '
+          'or signature. A supervisor reviews the result.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _submitting = true;
+      _refusal = null;
+    });
+    try {
+      final result = await ref
+          .read(submissionServiceProvider)
+          .submit(inspectionId: inspection.id, revision: inspection.revision);
+      if (mounted) setState(() => _submitted = result);
+    } on SubmitRefused catch (refusal) {
+      if (mounted) setState(() => _refusal = refusal);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _takePhoto(String questionId, {required bool retake}) async {
+    final result = await ref
+        .read(photoQueueProvider.notifier)
+        .take(
+          orgId: _orgId,
+          inspectionId: widget.inspection.id,
+          questionId: questionId,
+          uid: widget.session.uid,
+          retake: retake,
+        );
+    if (!mounted) return;
+    final message = switch (result) {
+      PhotoTakeResult.queued => null,
+      PhotoTakeResult.cancelled => null,
+      PhotoTakeResult.unavailable => 'No camera is available on this device.',
+      PhotoTakeResult.empty => 'The camera returned an empty photo. Try again.',
+      PhotoTakeResult.tooLarge =>
+        'The photo is larger than 8 MB. Take it again.',
+      PhotoTakeResult.notJpeg =>
+        'The camera returned a format other than JPEG. Take it again.',
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  /// The photo button of [questionId] with the state of its newest photo:
+  /// still on the device, uploaded and being checked, or the server's
+  /// decision.
+  PhotoControl _photoControl(
+    String questionId, {
+    required List<PendingPhoto> queued,
+    required PhotoRecord? latest,
+    required Map<String, PhotoRecord> recordsById,
+  }) {
+    if (queued.isNotEmpty) {
+      _lastQueued[questionId] = queued
+          .map((p) => p.photoId)
+          .reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
+    }
+    final last = _lastQueued[questionId];
+    final record = last == null ? latest : recordsById[last];
+    return PhotoControl(
+      key: ValueKey('photo-$questionId'),
+      queued: queued,
+      record: record,
+      checking: last != null && queued.isEmpty && record == null,
+      onTake: (retake) => unawaited(_takePhoto(questionId, retake: retake)),
+    );
+  }
 
   /// The live inspection (status and revision change on the server).
   Inspection _current() {
@@ -166,11 +268,30 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
         inspection.status.acceptsAnswers &&
         inspection.isAssignedTo(widget.session.uid);
     final ids = ref.read(ulidGeneratorProvider);
+    final photos = photosOf(
+      ref.watch(photoQueueProvider),
+      orgId: _orgId,
+      uid: widget.session.uid,
+    );
+    final records =
+        ref.watch(photoRecordsProvider((_orgId, inspection.id))).value ??
+        const <PhotoRecord>[];
+    final latestRecords = latestPhotoPerQuestion(records);
+    final recordsById = {for (final r in records) r.photoId: r};
     final now = ref.watch(clockProvider);
+    final input = state.scoringInput(localDate(now()));
     final preview = scoreInspection(
       template,
-      state.scoringInput(localDate(now())),
+      ScoringInput(
+        answers: input.answers,
+        photos: {
+          for (final r in records)
+            if (r.isAccepted) ?r.questionId,
+        },
+        completedOn: input.completedOn,
+      ),
     );
+    final queuedHere = photos.where((p) => p.inspectionId == inspection.id);
     final textTheme = Theme.of(context).textTheme;
 
     return ListView(
@@ -182,7 +303,13 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
           'Due ${formatDue(inspection.dueAt)} · '
           '${statusLabel(inspection.status)} · v${template.version}',
         ),
-        if (!editable)
+        if (_submitted case final submitted?)
+          _Banner(
+            'Submitted. Server result: ${serverResultLabel(submitted.result)}'
+            '${submitted.reinspectionDue == null ? '' : ' · next inspection ${submitted.reinspectionDue}'}.',
+            icon: Icons.task_alt,
+          )
+        else if (!editable)
           const _Banner(
             'This inspection can no longer be changed.',
             icon: Icons.lock_outline,
@@ -204,6 +331,20 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
             answer: state.answers[question.id],
             needsPhoto: template.requiredPhotos.contains(question.id),
             enabled: editable,
+            photoControl:
+                editable && template.requiredPhotos.contains(question.id)
+                ? _photoControl(
+                    question.id,
+                    queued: [
+                      for (final p in photos)
+                        if (p.inspectionId == inspection.id &&
+                            p.questionId == question.id)
+                          p,
+                    ],
+                    latest: latestRecords[question.id],
+                    recordsById: recordsById,
+                  )
+                : null,
             onAnswer: (value) {
               if (state.answers[question.id] == value) return true;
               return _tryWrite(
@@ -268,7 +409,94 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
               ),
             ),
           ),
+        if (editable && _submitted == null) ...[
+          const SizedBox(height: 24),
+          SubmitCard(
+            waitingFor: switch (()) {
+              _ when state.pendingCount > 0 =>
+                'Waiting until every change has reached the server.',
+              _ when queuedHere.isNotEmpty =>
+                'Waiting until every photo has uploaded.',
+              _ when stored.length != inspection.revision =>
+                'The server is still checking the latest answers.',
+              _ => null,
+            },
+            busy: _submitting,
+            refusal: _refusal,
+            questionPrompt: (id) => template.question(id)?.prompt ?? id,
+            onSubmit: () => unawaited(_submit(inspection)),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Submission: enabled once everything has synced; explains a refusal.
+class SubmitCard extends StatelessWidget {
+  const SubmitCard({
+    super.key,
+    required this.waitingFor,
+    required this.busy,
+    required this.refusal,
+    required this.questionPrompt,
+    required this.onSubmit,
+  });
+
+  /// Why submitting must wait, or null when it may be tried.
+  final String? waitingFor;
+  final bool busy;
+  final SubmitRefused? refusal;
+  final String Function(String questionId) questionPrompt;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final refusal = this.refusal;
+    return Card(
+      key: const ValueKey('submit-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Submit', style: textTheme.titleLarge),
+            const SizedBox(height: 4),
+            const Text(
+              'The server checks every required answer and photo and '
+              'calculates the final result. Submitting needs a connection.',
+            ),
+            if (waitingFor != null) ...[
+              const SizedBox(height: 8),
+              Text(waitingFor!),
+            ],
+            if (refusal != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                refusal.reason.explanation,
+                key: const ValueKey('submit-refusal'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              for (final id in refusal.missingRequired)
+                Text('• Answer missing: ${questionPrompt(id)}'),
+              for (final id in refusal.missingPhotos)
+                Text('• Photo missing: ${questionPrompt(id)}'),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: waitingFor == null && !busy ? onSubmit : null,
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
+              label: const Text('Submit inspection'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -342,7 +570,7 @@ class PreviewCard extends StatelessWidget {
             if (photos > 0)
               Text(
                 '$photos required ${photos == 1 ? 'photo' : 'photos'} '
-                'missing. Photo capture is not available yet.',
+                'missing.',
               ),
             for (final failure in result.failedRules)
               Text(
@@ -366,6 +594,7 @@ class QuestionCard extends StatelessWidget {
     required this.needsPhoto,
     required this.enabled,
     required this.onAnswer,
+    this.photoControl,
   });
 
   final int number;
@@ -373,6 +602,9 @@ class QuestionCard extends StatelessWidget {
   final Object? answer;
   final bool needsPhoto;
   final bool enabled;
+
+  /// Camera button and queue state for questions that need a photo.
+  final Widget? photoControl;
 
   /// Saves an answer; returns false if it was refused.
   final bool Function(Object value) onAnswer;
@@ -427,9 +659,102 @@ class QuestionCard extends StatelessWidget {
                 onAnswer: onAnswer,
               ),
             },
+            if (photoControl case final control?) ...[
+              const SizedBox(height: 12),
+              control,
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Take or retake the photo of a question, with the state of its newest
+/// photo: waiting on the device, uploaded and being checked, or accepted
+/// or refused by the server's photo check.
+class PhotoControl extends StatelessWidget {
+  const PhotoControl({
+    super.key,
+    required this.queued,
+    required this.onTake,
+    this.record,
+    this.checking = false,
+  });
+
+  /// This question's photos still on the device.
+  final List<PendingPhoto> queued;
+
+  /// The server's record of the newest uploaded photo, if any.
+  final PhotoRecord? record;
+
+  /// The newest photo left the device but has no record yet.
+  final bool checking;
+
+  /// Opens the camera; `true` replaces photos not uploaded yet.
+  final void Function(bool retake) onTake;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final waiting = queued
+        .where((p) => p.state == PendingPhotoState.waiting)
+        .length;
+    final refused = queued.length - waiting;
+    final record = queued.isEmpty && !checking ? this.record : null;
+    final retake = queued.isNotEmpty || checking || this.record != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => onTake(retake),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text(retake ? 'Retake photo' : 'Take photo'),
+            ),
+            if (waiting > 0)
+              Text(
+                waiting == 1
+                    ? 'Photo waiting to upload'
+                    : '$waiting photos waiting to upload',
+              ),
+            if (refused > 0)
+              Text(
+                'Upload refused. Retake the photo.',
+                style: TextStyle(color: colors.error),
+              ),
+            if (checking) const Text('Photo uploaded, being checked'),
+            if (record != null && record.isAccepted)
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_circle_outline, size: 18),
+                  SizedBox(width: 4),
+                  Text('Photo accepted'),
+                ],
+              ),
+          ],
+        ),
+        if (record?.reason case final reason?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Photo refused: ${reason.message}'
+              '${reason.retakeHelps ? ' Retake the photo.' : ''}',
+              style: TextStyle(color: colors.error),
+            ),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          'Photograph the equipment only: no people, faces, vehicle plates '
+          'or documents with personal details.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
     );
   }
 }

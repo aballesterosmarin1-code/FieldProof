@@ -1,6 +1,8 @@
 import { parseTemplate, TemplateValidationError, type TemplateVersion } from "../scoring/template.js";
 import { foldEvents, type FoldedConflict, type FoldedState, type RawEvent } from "./foldEvents.js";
 
+const OPEN_STATUSES = ["assigned", "in_progress"];
+
 /** The stored inspection, as far as folding needs it. */
 export interface StoredInspection {
   status: string;
@@ -46,6 +48,7 @@ export type FoldOutcome =
   | { outcome: "folded"; revision: number; digest: string; openConflicts: number; conflictWrites: number }
   | { outcome: "unchanged"; revision: number; digest: string; openConflicts: number }
   | { outcome: "inspection_not_found" }
+  | { outcome: "closed"; status: string }
   | { outcome: "template_unavailable"; templateId: string; templateVersion: number };
 
 /**
@@ -56,6 +59,9 @@ export type FoldOutcome =
  * has seen every event, and a fold that would produce the stored digest
  * writes nothing (no revision bump, no timestamp churn).
  *
+ * Inspections that are no longer open (submitted, approved) are left
+ * alone (`closed`).
+ *
  * Conflict documents are written in the same transaction, and only those
  * whose content changed since the last write, so a fold without new
  * conflicts costs no extra writes.
@@ -64,6 +70,10 @@ export async function foldInspection(store: FoldStore, orgId: string, inspection
   return store.transaction(orgId, inspectionId, async (tx) => {
     const inspection = await tx.inspection();
     if (inspection === null) return { outcome: "inspection_not_found" };
+    // Submitted (or later) inspections hold the authoritative result written
+    // by `submitInspection`; a redelivered trigger must not replace it with
+    // the preview. The rules accept no new events once submitted.
+    if (!OPEN_STATUSES.includes(inspection.status)) return { outcome: "closed", status: inspection.status };
 
     let template: TemplateVersion;
     try {

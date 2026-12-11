@@ -138,6 +138,10 @@ curl -s -X POST -H 'content-type: application/json' \
 |---|---|
 | Flutter analyze and tests | `flutter pub get --enforce-lockfile`, `dart run melos run check`, web console build |
 | Cloud Functions | `npm ci`, `npm run check` (typecheck, Vitest, build) |
+| Scoring parity | Dart and TypeScript engines on `fixtures/scoring-golden/` |
 | Security rules | `npm ci`, `npm run test:rules` on the Firestore and Storage emulators (including the [role matrix](security/role-matrix.md) check), demo accounts script run twice on the Auth emulator, synthetic seed run twice on the Firestore emulator (`npm run smoke:seed`), `npm run test:auth` (`setUserRole` writing real claims on the Auth emulator), `npm run test:conflicts` ([conflict sequences](sync/conflicts.md) with scripted devices on the Firestore emulator) |
+| Staging infrastructure | `terraform fmt -check`, `validate` and `test` in `infra/staging` (mocked providers) |
 
-CI needs no secrets and no Firebase project.
+CI needs no secrets and no Firebase project. Deploying to the staging
+project is a separate, manual workflow: see
+[staging operations](operations/staging.md).

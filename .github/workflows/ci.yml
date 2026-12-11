@@ -115,3 +115,21 @@ jobs:
           npm run test:auth
       - name: Conflicts with a second device (Firestore emulator)
         run: npm run test:conflicts
+
+  staging-config:
+    name: Staging infrastructure (Terraform)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.13.4"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      # Plans against mocked providers: no credentials, nothing created.
+      - run: terraform test
