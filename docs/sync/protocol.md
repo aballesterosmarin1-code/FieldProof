@@ -183,6 +183,8 @@ What this protocol costs in Firestore reads and writes per inspection, and how t
 
 ## Not yet covered
 
-- Photo files in the local queue (with the photo pipeline).
+Photo files have their own durable queue and retry policy: [photo pipeline](../photos/pipeline.md).
+
+
 - Photos of each candidate in the resolver (with the photo pipeline).
 - Submission events.

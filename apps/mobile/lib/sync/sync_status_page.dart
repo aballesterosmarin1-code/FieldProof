@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../inspections/inspection_repository.dart';
+import '../photos/photo_queue.dart';
 import 'sync_queue.dart';
 
 /// The signed-in technician's sync summary, rebuilt when the queue or the
@@ -214,7 +215,12 @@ class SyncStatusPage extends ConsumerWidget {
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: () => queue.resume(orgId: orgId, uid: session.uid),
+                  onPressed: () {
+                    queue.resume(orgId: orgId, uid: session.uid);
+                    ref
+                        .read(photoQueueProvider.notifier)
+                        .resume(orgId: orgId, uid: session.uid, force: true);
+                  },
                   icon: const Icon(Icons.sync),
                   label: const Text('Retry now'),
                 ),

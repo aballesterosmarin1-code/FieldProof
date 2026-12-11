@@ -4,6 +4,7 @@ import 'package:fieldproof_core/fieldproof_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../photos/photo_queue.dart';
 import '../sync/sync_queue.dart';
 import '../sync/sync_status_page.dart';
 import 'inspection_repository.dart';
@@ -38,7 +39,41 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
   /// yet, so answers appear at once even before the cache reports them.
   final Map<String, StoredEvent> _local = {};
 
+  /// Questions photographed from this screen (uploaded photos leave the
+  /// queue, so the queue alone does not tell).
+  final Set<String> _photographed = {};
+
   String get _orgId => widget.session.membership.orgId;
+
+  Future<void> _takePhoto(String questionId, {required bool retake}) async {
+    final result = await ref
+        .read(photoQueueProvider.notifier)
+        .take(
+          orgId: _orgId,
+          inspectionId: widget.inspection.id,
+          questionId: questionId,
+          uid: widget.session.uid,
+          retake: retake,
+        );
+    if (!mounted) return;
+    if (result == PhotoTakeResult.queued) {
+      setState(() => _photographed.add(questionId));
+    }
+    final message = switch (result) {
+      PhotoTakeResult.queued => null,
+      PhotoTakeResult.cancelled => null,
+      PhotoTakeResult.unavailable => 'No camera is available on this device.',
+      PhotoTakeResult.empty => 'The camera returned an empty photo. Try again.',
+      PhotoTakeResult.tooLarge =>
+        'The photo is larger than 8 MB. Take it again.',
+      PhotoTakeResult.notJpeg =>
+        'The camera returned a format other than JPEG. Take it again.',
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
   /// The live inspection (status and revision change on the server).
   Inspection _current() {
@@ -166,6 +201,11 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
         inspection.status.acceptsAnswers &&
         inspection.isAssignedTo(widget.session.uid);
     final ids = ref.read(ulidGeneratorProvider);
+    final photos = photosOf(
+      ref.watch(photoQueueProvider),
+      orgId: _orgId,
+      uid: widget.session.uid,
+    );
     final now = ref.watch(clockProvider);
     final preview = scoreInspection(
       template,
@@ -204,6 +244,21 @@ class _RunnerPageState extends ConsumerState<RunnerPage> {
             answer: state.answers[question.id],
             needsPhoto: template.requiredPhotos.contains(question.id),
             enabled: editable,
+            photoControl:
+                editable && template.requiredPhotos.contains(question.id)
+                ? PhotoControl(
+                    key: ValueKey('photo-${question.id}'),
+                    queued: [
+                      for (final p in photos)
+                        if (p.inspectionId == inspection.id &&
+                            p.questionId == question.id)
+                          p,
+                    ],
+                    taken: _photographed.contains(question.id),
+                    onTake: (retake) =>
+                        unawaited(_takePhoto(question.id, retake: retake)),
+                  )
+                : null,
             onAnswer: (value) {
               if (state.answers[question.id] == value) return true;
               return _tryWrite(
@@ -342,7 +397,7 @@ class PreviewCard extends StatelessWidget {
             if (photos > 0)
               Text(
                 '$photos required ${photos == 1 ? 'photo' : 'photos'} '
-                'missing. Photo capture is not available yet.',
+                'missing.',
               ),
             for (final failure in result.failedRules)
               Text(
@@ -366,6 +421,7 @@ class QuestionCard extends StatelessWidget {
     required this.needsPhoto,
     required this.enabled,
     required this.onAnswer,
+    this.photoControl,
   });
 
   final int number;
@@ -373,6 +429,9 @@ class QuestionCard extends StatelessWidget {
   final Object? answer;
   final bool needsPhoto;
   final bool enabled;
+
+  /// Camera button and queue state for questions that need a photo.
+  final Widget? photoControl;
 
   /// Saves an answer; returns false if it was refused.
   final bool Function(Object value) onAnswer;
@@ -427,9 +486,66 @@ class QuestionCard extends StatelessWidget {
                 onAnswer: onAnswer,
               ),
             },
+            if (photoControl case final control?) ...[
+              const SizedBox(height: 12),
+              control,
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Take or retake the photo of a question, with its upload state on this
+/// device. Photos leave this list once uploaded.
+class PhotoControl extends StatelessWidget {
+  const PhotoControl({
+    super.key,
+    required this.queued,
+    required this.taken,
+    required this.onTake,
+  });
+
+  /// This question's photos still on the device.
+  final List<PendingPhoto> queued;
+
+  /// A photo was taken from this screen (it may have uploaded already).
+  final bool taken;
+
+  /// Opens the camera; `true` replaces photos not uploaded yet.
+  final void Function(bool retake) onTake;
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = queued
+        .where((p) => p.state == PendingPhotoState.waiting)
+        .length;
+    final refused = queued.length - waiting;
+    final retake = taken || queued.isNotEmpty;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          onPressed: () => onTake(retake),
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: Text(retake ? 'Retake photo' : 'Take photo'),
+        ),
+        if (waiting > 0)
+          Text(
+            waiting == 1
+                ? 'Photo waiting to upload'
+                : '$waiting photos waiting to upload',
+          ),
+        if (refused > 0)
+          Text(
+            'Upload refused. Retake the photo.',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (queued.isEmpty && taken) const Text('Photo uploaded'),
+      ],
     );
   }
 }

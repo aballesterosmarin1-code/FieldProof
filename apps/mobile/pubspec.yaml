@@ -18,6 +18,8 @@ dependencies:
   material_ui: ^1.11.1
   sqlite3: ^3.9.3
   path_provider: ^2.1.6
+  firebase_storage: ^14.1.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

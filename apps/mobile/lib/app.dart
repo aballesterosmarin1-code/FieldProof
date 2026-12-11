@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'inspections/assignments_page.dart';
 import 'inspections/scan_page.dart';
+import 'photos/photo_queue.dart';
 import 'sync/sync_queue.dart';
 import 'sync/sync_status_page.dart';
 
@@ -61,9 +62,12 @@ class _MobileShellState extends ConsumerState<MobileShell> {
 
   bool get _isTechnician => widget.session.role == Role.technician;
 
-  void _resume() => ref
-      .read(syncQueueProvider.notifier)
-      .resume(orgId: widget.session.membership.orgId, uid: widget.session.uid);
+  void _resume() {
+    final orgId = widget.session.membership.orgId;
+    final uid = widget.session.uid;
+    ref.read(syncQueueProvider.notifier).resume(orgId: orgId, uid: uid);
+    ref.read(photoQueueProvider.notifier).resume(orgId: orgId, uid: uid);
+  }
 
   @override
   void initState() {

@@ -1,9 +1,78 @@
 rules_version = '2';
 
-// Deny by default. Photo upload paths get explicit, tested rules when the
-// upload flow is built; until then no client can read or write any object.
+// Deny by default; only the photo paths below are open, and only as far as
+// their rules say. Access comes from the `org_id` and `role` custom claims;
+// inspection assignment and status are read from Firestore. Cloud Functions
+// use the Admin SDK, which is not subject to these rules.
+//
+// Photo pipeline (docs/photos/pipeline.md): an assigned technician uploads a
+// JPEG once to `uploads/{photoId}`; the `onPhotoUploaded` function checks it,
+// strips all metadata, writes `photos/{photoId}/photo.jpg` and `thumb.jpg`
+// and deletes the upload. Clients never read uploads, and never write
+// anything else.
 service firebase.storage {
   match /b/{bucket}/o {
+
+    // Role wire names; keep in sync with firestore.rules.
+    function roles() {
+      return ['technician', 'supervisor', 'client_viewer', 'admin'];
+    }
+
+    function hasRole(orgId, allowed) {
+      return request.auth != null
+        && request.auth.token.get('org_id', null) == orgId
+        && request.auth.token.get('role', null) in roles()
+        && request.auth.token.role in allowed;
+    }
+
+    function inspection(orgId, inspectionId) {
+      return firestore.get(/databases/(default)/documents/orgs/$(orgId)/inspections/$(inspectionId)).data;
+    }
+
+    // Same readers as the inspection document in firestore.rules.
+    function canReadInspection(orgId, inspectionId) {
+      return hasRole(orgId, ['supervisor', 'admin'])
+        || (hasRole(orgId, ['technician'])
+          && request.auth.uid in inspection(orgId, inspectionId).assignees);
+    }
+
+    match /orgs/{orgId}/inspections/{inspectionId} {
+
+      // Keep in sync with PHOTO_LIMITS in functions/src/photos/processPhoto.ts
+      // and photoUploadMaxBytes in fieldproof_core.
+      function validUpload() {
+        return request.resource.size > 0
+          && request.resource.size <= 8 * 1024 * 1024
+          && request.resource.contentType == 'image/jpeg'
+          && request.resource.metadata != null
+          && request.resource.metadata.keys().hasAll(['questionId', 'uploadedBy'])
+          && request.resource.metadata.keys().hasOnly(['questionId', 'uploadedBy'])
+          && request.resource.metadata.uploadedBy == request.auth.uid
+          && request.resource.metadata.questionId.matches('^[A-Za-z0-9_-]{1,64}$');
+      }
+
+      // Created once per photo ID (a ULID from the device). A retry of an
+      // upload that already finished is refused, and the device then sees
+      // the photo document instead. No reads, overwrites or deletes.
+      match /uploads/{photoId} {
+        allow create: if resource == null
+          && hasRole(orgId, ['technician'])
+          && photoId.matches('^[0-7][0-9A-HJKMNP-TV-Z]{25}$')
+          && request.auth.uid in inspection(orgId, inspectionId).assignees
+          && inspection(orgId, inspectionId).status in ['assigned', 'in_progress']
+          && validUpload();
+        allow read, update, delete: if false;
+      }
+
+      // Processed photos: metadata-free JPEGs written by the function only.
+      match /photos/{photoId}/{file} {
+        allow get: if file in ['photo.jpg', 'thumb.jpg']
+          && canReadInspection(orgId, inspectionId);
+        allow list, write: if false;
+      }
+    }
+
+    // Everything else, including any path added later without a rule.
     match /{allPaths=**} {
       allow read, write: if false;
     }

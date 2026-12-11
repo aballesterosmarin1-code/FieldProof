@@ -217,6 +217,17 @@ service cloud.firestore {
           allow read: if hasRole(orgId, ['supervisor', 'admin']);
           allow write: if false;
         }
+
+        // --- Photos ----------------------------------------------------------
+
+        // One document per uploaded photo, written by the `onPhotoUploaded`
+        // function only (docs/photos/pipeline.md): accepted with the stored
+        // paths, size and hash, or rejected with a reason code so the device
+        // can offer a retake. Same readers as the inspection.
+        match /photos/{photoId} {
+          allow read: if canReadInspection(inspection());
+          allow write: if false;
+        }
       }
     }
 

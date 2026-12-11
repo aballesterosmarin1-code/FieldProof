@@ -1,6 +1,7 @@
 import { logger, setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
+import { onObjectFinalized } from "firebase-functions/v2/storage";
 
 import { adminClaimsStore } from "./claims/adminStore.js";
 import { setUserRole as setUserRoleHandler, type UserClaimsStore } from "./claims/setUserRole.js";
@@ -9,6 +10,8 @@ import { foldInspection, type FoldStore } from "./fold/foldInspection.js";
 import { adminConflictStore } from "./conflicts/adminStore.js";
 import { resolveConflict as resolveConflictHandler, type ConflictStore } from "./conflicts/resolveConflict.js";
 import { buildHealth } from "./health.js";
+import { acceptPhoto, type PhotoStore } from "./photos/acceptPhoto.js";
+import { adminPhotoStore } from "./photos/adminStore.js";
 import { adminAssignmentStore } from "./inspections/adminStore.js";
 import {
   assignInspection as assignInspectionHandler,
@@ -78,3 +81,23 @@ export const onEventCreated = onDocumentCreated(
     else logger.warn("fold skipped", entry);
   },
 );
+
+let photoStore: PhotoStore | undefined;
+
+/**
+ * Processes photos devices upload to `.../uploads/{photoId}`: checks they are
+ * real JPEGs within the limits, re-encodes them without any metadata (EXIF,
+ * GPS), stores the photo and a thumbnail and records the outcome in
+ * `photos/{photoId}`. Redelivered events are skipped.
+ */
+export const onPhotoUploaded = onObjectFinalized({ memory: "1GiB", timeoutSeconds: 120 }, async (event) => {
+  const { name, metadata, timeCreated } = event.data;
+  const result = await acceptPhoto((photoStore ??= adminPhotoStore(event.data.bucket)), {
+    name,
+    metadata,
+    timeCreated: timeCreated instanceof Date ? timeCreated.toISOString() : timeCreated,
+  });
+  // IDs and outcome only: never the photo's metadata.
+  if (result.outcome === "rejected") logger.warn("photo rejected", result);
+  else if (result.outcome !== "ignored") logger.info("photo", result);
+});
