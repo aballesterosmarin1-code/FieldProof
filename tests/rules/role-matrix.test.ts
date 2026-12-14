@@ -14,9 +14,11 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   type Firestore,
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -152,9 +154,11 @@ const draftDoc = {
   approvedContent: null,
 };
 const ACME_REPORT = `${ACME}/reports/rep_${"c".repeat(40)}`;
-// As `approveReport` stores it (content shortened).
+// As `approveReport` stores it (content shortened), for a site of the client
+// viewer's client.
 const reportDoc = {
   inspectionId: "insp_matrix",
+  clientId: "harbor-properties",
   draftId: ACME_DRAFT.split("/").pop(),
   result: "fail",
   content: draftDoc.content,
@@ -162,6 +166,14 @@ const reportDoc = {
   sha256: "c".repeat(64),
   approvedBy: "u-supervisor",
   renderer: "fieldproof-pdf.v1",
+};
+// The same org's report for another client.
+const OTHER_CLIENT_REPORT = `${ACME}/reports/rep_${"e".repeat(40)}`;
+const otherClientReportDoc = {
+  ...reportDoc,
+  clientId: "riverside-health",
+  pdfPath: `${ACME_INSPECTION}/reports/rep_${"e".repeat(40)}.pdf`,
+  sha256: "e".repeat(64),
 };
 const baseDocs = [
   ...seed.orgs,
@@ -180,6 +192,7 @@ const baseDocs = [
   { path: ACME_PHOTO, data: photoDoc },
   { path: ACME_DRAFT, data: draftDoc },
   { path: ACME_REPORT, data: reportDoc },
+  { path: OTHER_CLIENT_REPORT, data: otherClientReportDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -326,9 +339,13 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => updateDoc(doc(db, ACME_DRAFT), { status: "approved", approvedContent: draftDoc.content }),
     (db) => deleteDoc(doc(db, ACME_DRAFT)),
   ],
-  "Read and list the org's approved reports": [
-    (db) => getDoc(doc(db, ACME_REPORT)),
+  "Read and list all the org's approved reports": [
+    (db) => getDoc(doc(db, OTHER_CLIENT_REPORT)),
     (db) => getDocs(collection(db, `${ACME}/reports`)),
+  ],
+  "Read and list approved reports of the viewer's own client": [
+    (db) => getDoc(doc(db, ACME_REPORT)),
+    (db) => getDocs(query(collection(db, `${ACME}/reports`), where("clientId", "==", "harbor-properties"))),
   ],
   // Written by the `approveReport` callable only.
   "Create, change or delete an approved report": [

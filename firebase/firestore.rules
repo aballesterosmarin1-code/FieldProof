@@ -31,8 +31,8 @@ service cloud.firestore {
     }
 
     // Field staff see the org's sites and assets. Client viewers are scoped
-    // to their own client's approved reports, which come in a later
-    // milestone, so they get no site or asset access yet.
+    // to their own client's approved reports (see `isOwnClientReport`) and
+    // get no site, asset, inspection or draft access.
     function isStaff(orgId) {
       return hasRole(orgId, ['technician', 'supervisor', 'admin']);
     }
@@ -146,10 +146,21 @@ service cloud.firestore {
       // Written only by the `approveReport` callable, in the transaction that
       // locks the inspection (docs/reports/approved-reports.md): approved
       // content, the PDF's path and SHA-256. Never changed afterwards. Read by
-      // supervisors and admins; client viewers get their own read path with
-      // the client viewer area.
+      // supervisors and admins, and by client viewers whose `client_id` claim
+      // is the report's `clientId` (copied from the site at approval). A
+      // report without a client, or a viewer without one, matches nothing;
+      // a viewer's list query must filter on `clientId == <their client>`
+      // (docs/reports/client-viewer.md).
+      function isOwnClientReport(data) {
+        return hasRole(orgId, ['client_viewer'])
+          && request.auth.token.get('client_id', null) is string
+          && data.get('clientId', null) is string
+          && data.clientId == request.auth.token.client_id;
+      }
+
       match /reports/{reportId} {
-        allow read: if hasRole(orgId, ['supervisor', 'admin']);
+        allow read: if hasRole(orgId, ['supervisor', 'admin'])
+          || isOwnClientReport(resource.data);
         allow write: if false;
       }
 

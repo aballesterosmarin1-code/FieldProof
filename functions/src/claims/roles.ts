@@ -10,7 +10,18 @@ export type RoleName = (typeof ROLES)[number];
 export interface FieldProofClaims {
   org_id: string;
   role: RoleName;
+  /**
+   * The client whose approved reports a `client_viewer` reads. Only client
+   * viewers have it; for every other role it is removed.
+   */
+  client_id?: string;
 }
+
+/**
+ * Client IDs as sites carry them (`clientId`): lowercase slugs, 3–64
+ * characters. Kept identical to `clientIdPattern` in `fieldproof_core`.
+ */
+export const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
 
 /** Org IDs are Firestore document IDs: lowercase slugs, 3–40 characters. */
 export const ORG_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -30,6 +41,10 @@ export function readClaims(claims: Record<string, unknown> | undefined | null): 
   const role = claims["role"];
   if (typeof orgId !== "string" || !ORG_ID_PATTERN.test(orgId) || !isRole(role)) {
     return null;
+  }
+  const clientId = claims["client_id"];
+  if (role === "client_viewer" && typeof clientId === "string" && CLIENT_ID_PATTERN.test(clientId)) {
+    return { org_id: orgId, role, client_id: clientId };
   }
   return { org_id: orgId, role };
 }

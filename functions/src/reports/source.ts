@@ -38,6 +38,11 @@ export interface ReportSource {
   template: unknown;
   timezone: string | null;
   events: RawEvent[];
+  /**
+   * `clientId` of the inspected asset's site, read when the report is
+   * approved; null (or absent) when the site belongs to no client.
+   */
+  clientId?: string | null;
 }
 
 function isSeverity(value: unknown): value is Severity {

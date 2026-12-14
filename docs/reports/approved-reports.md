@@ -8,12 +8,12 @@ Approving a draft (`reviewReportDraft`) settles its wording. Approving the **rep
 2. The server rebuilds the facts of the inspection (it must still be `submitted`) and compares their digest with the one the draft was made from (`draft_outdated` when anything changed). The approved content is checked once more with `validateDraft` (`invalid_edit` with the issues).
 3. The PDF is rendered from the approved content and the facts (`functions/src/reports/pdf.ts`), its SHA-256 computed, and it is stored at `orgs/{org}/inspections/{inspectionId}/reports/rep_<first 40 hex of the hash>.pdf` (`application/pdf`, in the photo bucket).
 4. In one Firestore transaction, after checking steps 1–2 again:
-   - `orgs/{org}/reports/{reportId}` is created;
+   - `orgs/{org}/reports/{reportId}` is created, with the `clientId` of the inspected site;
    - the inspection gets `status: approved`, `report {reportId, draftId, sha256, pdfPath}`, `approvedBy`, `approvedAt`;
    - the draft gets `report {reportId, sha256}`.
 5. The response is `{ reportId, sha256, pdfPath, created }`.
 
-The PDF is stored before the transaction so the inspection never points at a missing file. If the transaction then loses (another supervisor approved first, or the inspection changed), that PDF stays in Storage without a report pointing at it; it is readable only by the org's supervisors and admins, like the real one.
+The PDF is stored before the transaction so the inspection never points at a missing file. If the transaction then loses (another supervisor approved first, or the inspection changed), that PDF stays in Storage without a report pointing at it; it is readable only by the org's supervisors and admins (a client viewer reads a PDF only through the report that points at it).
 
 ## Idempotency and refusals
 
@@ -67,9 +67,10 @@ and compare the result with `sha256` (the report ID is `rep_` plus its first 40 
 | Who | Report document | PDF |
 |---|---|---|
 | Supervisors and admins of the org | read | read |
-| Technicians, client viewers, other orgs | — | — |
+| Client viewers whose `client_id` is the report's `clientId` | read | read (only the file the report points at) |
+| Technicians, other client viewers, other orgs | — | — |
 
-Client viewers get read access to their own clients' approved reports with the client viewer area. See the [role matrix](../security/role-matrix.md).
+The report stores the inspected site's `clientId` at approval. See [the client viewer area](client-viewer.md) and the [role matrix](../security/role-matrix.md).
 
 ## Console
 

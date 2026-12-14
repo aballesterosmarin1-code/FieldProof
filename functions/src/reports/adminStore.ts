@@ -30,6 +30,11 @@ async function readSource(db: Firestore, get: Get, query: Query, orgId: string, 
     for (const key of TEMPLATE_SERVER_FIELDS) delete template[key];
   }
   const zone = (await get(org)).data()?.["timezone"];
+  // The client of the inspected site, copied onto an approved report so its
+  // client viewers can read it (see docs/reports/client-viewer.md).
+  const siteId = data["siteId"];
+  const site = typeof siteId === "string" && siteId.length > 0 ? (await get(org.collection("sites").doc(siteId))).data() : undefined;
+  const clientId = site?.["clientId"];
   const events = await query(ref.collection("events"));
   return {
     inspection: {
@@ -46,6 +51,7 @@ async function readSource(db: Firestore, get: Get, query: Query, orgId: string, 
     template,
     timezone: typeof zone === "string" ? zone : null,
     events: events.docs.map((doc) => ({ id: doc.id, data: plain(doc.data()) })),
+    clientId: typeof clientId === "string" && clientId.length > 0 ? clientId : null,
   };
 }
 

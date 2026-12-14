@@ -66,10 +66,21 @@ service firebase.storage {
 
       // Approved report PDFs, written by the `approveReport` callable only
       // under a name derived from their SHA-256. Supervisors and admins read
-      // them; client viewers get access with the client viewer area.
+      // them. A client viewer reads one only through its report document:
+      // that report must be of their client and point at exactly this file,
+      // so a PDF left behind by a losing approval stays staff-only.
+      function isOwnClientPdf(file) {
+        let report = firestore.get(/databases/(default)/documents/orgs/$(orgId)/reports/$(file.split('[.]')[0]));
+        return hasRole(orgId, ['client_viewer'])
+          && request.auth.token.get('client_id', null) is string
+          && report != null
+          && report.data.get('clientId', null) == request.auth.token.client_id
+          && report.data.get('pdfPath', null) == 'orgs/' + orgId + '/inspections/' + inspectionId + '/reports/' + file;
+      }
+
       match /reports/{file} {
         allow get: if file.matches('^rep_[0-9a-f]{40}[.]pdf$')
-          && hasRole(orgId, ['supervisor', 'admin']);
+          && (hasRole(orgId, ['supervisor', 'admin']) || isOwnClientPdf(file));
         allow list, write: if false;
       }
 

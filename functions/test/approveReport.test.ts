@@ -71,6 +71,7 @@ function source(answers: Answers, extra: RawEvent[] = []): ReportSource {
     template: templateJson,
     timezone: "America/Bogota",
     events,
+    clientId: "harbor-properties",
   };
 }
 
@@ -273,6 +274,7 @@ describe("approveReport", () => {
       inspectionId: "insp_1",
       draftId: "rpt_abc",
       assetId: "EXT-0412",
+      clientId: "harbor-properties",
       result: "fail",
       completedOn: "2026-12-14",
       reinspectionDue: "2026-12-21",
@@ -284,6 +286,13 @@ describe("approveReport", () => {
       renderer: RENDERER_VERSION,
     });
     expect(readPdf(pdf).text.join("\n")).toContain("Approved by Priya Shah on 2026-12-14.");
+  });
+
+  it("leaves the client empty when the site belongs to no client", async () => {
+    const w = world();
+    w.source = { ...w.source, clientId: null };
+    const result = (await w.call({ draftId: "rpt_abc" })) as Record<string, string>;
+    expect(w.reports.get(result["reportId"]!)!.clientId).toBeNull();
   });
 
   it("returns the stored report on a retry and refuses any other draft", async () => {

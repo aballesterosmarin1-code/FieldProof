@@ -30,7 +30,7 @@ export function startRulesEnv(): Promise<RulesTestEnvironment> {
 export const claims = {
   technician: { org_id: "acme", role: "technician" },
   supervisor: { org_id: "acme", role: "supervisor" },
-  clientViewer: { org_id: "acme", role: "client_viewer" },
+  clientViewer: { org_id: "acme", role: "client_viewer", client_id: "harbor-properties" },
   admin: { org_id: "acme", role: "admin" },
 } as const;
 
@@ -38,6 +38,6 @@ export const claims = {
 export const otherOrgClaims = {
   technician: { org_id: "globex", role: "technician" },
   supervisor: { org_id: "globex", role: "supervisor" },
-  clientViewer: { org_id: "globex", role: "client_viewer" },
+  clientViewer: { org_id: "globex", role: "client_viewer", client_id: "harbor-properties" },
   admin: { org_id: "globex", role: "admin" },
 } as const;

@@ -1,6 +1,7 @@
 import 'package:fieldproof_auth/fieldproof_auth.dart';
 import 'package:fieldproof_auth/testing.dart';
 import 'package:fieldproof_console/app.dart';
+import 'package:fieldproof_console/client/client_report_repository.dart';
 import 'package:fieldproof_console/conflicts/conflict_repository.dart';
 import 'package:fieldproof_console/photos/photo_repository.dart';
 import 'package:fieldproof_console/review/review_repository.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/fake_client_report_repository.dart';
 import 'support/fake_conflict_repository.dart';
 import 'support/fake_review_repository.dart';
 import 'support/fake_photo_repository.dart';
@@ -30,6 +32,9 @@ Future<void> _pumpApp(WidgetTester tester, FakeAuthGateway gateway) async {
         photoRepositoryProvider.overrideWithValue(FakePhotoRepository()),
         reviewRepositoryProvider.overrideWithValue(FakeReviewRepository()),
         conflictRepositoryProvider.overrideWithValue(FakeConflictRepository()),
+        clientReportRepositoryProvider.overrideWithValue(
+          FakeClientReportRepository(),
+        ),
       ],
       child: const FieldProofConsoleApp(),
     ),
@@ -92,7 +97,7 @@ void main() {
     await _pumpAs(tester, _session(Role.clientViewer));
 
     expect(find.byType(NavigationRail), findsNothing);
-    expect(find.text(ConsoleArea.reports.description), findsOneWidget);
+    expect(find.text('Approved reports'), findsOneWidget);
     expect(find.text('Sites and assets'), findsNothing);
     expect(find.text('Assignments'), findsNothing);
   });

@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'client/client_report_repository.dart';
+import 'client/firebase_client_report_repository.dart';
 import 'conflicts/conflict_repository.dart';
 import 'conflicts/firebase_conflict_repository.dart';
 import 'photos/firebase_photo_repository.dart';
@@ -38,6 +40,9 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         authGatewayProvider.overrideWithValue(FirebaseAuthGateway(auth)),
+        clientReportRepositoryProvider.overrideWithValue(
+          FirebaseClientReportRepository(firestore, storage),
+        ),
         conflictRepositoryProvider.overrideWithValue(
           FirebaseConflictRepository(firestore, functions),
         ),

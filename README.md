@@ -101,7 +101,7 @@ fieldproof/
 | Week 4 | **Offline-first sync** — Add offline sync protocol with idempotent event writes, add local pending queue and sync status screen | ✅ Done |
 | Week 5 | **Conflict detection & resolution** — Detect and record answer conflicts, add conflict resolution callable and resolver | ✅ Done |
 | Week 6 | **Photos, submission & staging** — Add photo capture, resumable uploads and EXIF stripping, add idempotent submission, notifications and review queue, set up staging project and budgets | ✅ Done |
-| Week 7 | **Report drafts, approved reports & client viewer** — Add validated report drafts with console review, add photo tag suggestions and approved PDF reports, add client viewer area | Planned |
+| Week 7 | **Report drafts, approved reports & client viewer** — Add validated report drafts with console review, add photo tag suggestions and approved PDF reports, add client viewer area | ✅ Done |
 | Week 8 | **Hardening & release** — Audit rules and callables, enforce App Check, run direct-write abuse suite and restore rehearsal, tag release candidate with demo seed and changelog, publish test build and web console | Planned |
 
 ## Getting started

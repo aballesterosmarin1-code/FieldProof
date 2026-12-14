@@ -28,6 +28,11 @@ export interface ApprovedReport {
   inspectionId: string;
   draftId: string;
   assetId: string | null;
+  /**
+   * The client of the asset's site when the report was approved; client
+   * viewers of that client read the report. Null: staff only.
+   */
+  clientId: string | null;
   templateId: string;
   templateVersion: number;
   result: string;
@@ -162,6 +167,7 @@ export async function approveReport(
 
   const approvedOn = localDateIn(now(), source!.timezone ?? "UTC");
   const assetId = source!.inspection.assetId ?? null;
+  const clientId = source!.clientId ?? null;
   const pdf = renderReportPdf({
     facts,
     content: draft.approvedContent,
@@ -191,6 +197,7 @@ export async function approveReport(
       inspectionId: draft.inspectionId,
       draftId,
       assetId,
+      clientId,
       templateId: facts.templateId,
       templateVersion: facts.templateVersion,
       result: facts.result,
