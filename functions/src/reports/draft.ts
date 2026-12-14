@@ -60,10 +60,29 @@ export const LIMITS = {
 
 const FIELDS = ["summary", "findings", "nextSteps", "limitations", "reinspectionDue"];
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
-// Links, markup and invisible or control characters (other than a line break).
-const UNSAFE = /https?:|www\.|mailto:|[<>`]|\[[^\]]*\]\(|[\p{Cf}]|[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/u;
+const MONTH =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+/**
+ * Dates written any other way than `YYYY-MM-DD` (`21/12/2026`, `2026.12.21`,
+ * `Dec 21`, `21 December`, `December 2026`). The facts only carry ISO dates,
+ * so these can never be checked against them and are refused.
+ */
+const OTHER_DATE = new RegExp(
+  [
+    "\\b\\d{1,2}[./]\\d{1,2}[./]\\d{2,4}\\b",
+    "\\b\\d{4}[./]\\d{1,2}[./]\\d{1,2}\\b",
+    `\\b${MONTH}\\s+\\d{1,4}(?:st|nd|rd|th)?(?![\\w])`,
+    `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?![a-z])`,
+  ].join("|"),
+  "gi",
+);
+// Links, markup, invisible or control characters (other than a line break),
+// line/paragraph separators and digits of other scripts. Checked on the text
+// as written and after NFKC, so full-width look-alikes count too.
+const UNSAFE =
+  /https?:|www\.|mailto:|[<>`]|\[[^\]]*\]\(|[\p{Cf}\p{Zl}\p{Zp}]|[\u0000-\u0009\u000B-\u001F\u007F-\u009F]|(?![0-9])\p{Nd}/u;
 const SEVERITY_WORDS = /\b(minor|major|critical)\b/gi;
-const NEGATIVE = /\b(fail|fails|failed|failing|failure)\b/i;
+const NEGATIVE = /\b(fail|fails|failed|failing|failure|failures)\b/i;
 const POSITIVE = /\b(pass|passes|passed|passing)\b/i;
 const CLEAN = /\b(no findings|no defects|no issues|no problems|all checks passed|fully compliant)\b/i;
 
@@ -89,7 +108,7 @@ function text(value: unknown, path: string, max: number, issues: DraftIssue[]): 
     return "";
   }
   if (value.length > max) issues.push({ code: "too_long", path });
-  if (UNSAFE.test(value)) issues.push({ code: "unsafe_text", path });
+  if (UNSAFE.test(value) || UNSAFE.test(value.normalize("NFKC"))) issues.push({ code: "unsafe_text", path });
   return value.trim();
 }
 
@@ -148,30 +167,44 @@ export function parseDraftContent(json: unknown): ReportDraftContent {
   return { summary, findings, nextSteps, limitations, reinspectionDue: due as string };
 }
 
-/**
- * Question prompts and answer words from the template (not text answers,
- * which technicians type), longest first.
- * Quoting them ("Does the valve pass the leak test?") is not a claim, so
- * they are removed before the word checks. Notes are never removed: a note
- * is technician free text and may carry instructions.
- */
-function quotedFacts(facts: ReportFacts): string[] {
-  const values = facts.questions.flatMap((q) => [q.prompt, ...(q.type !== "text" && q.answer !== null && q.answer.length >= 3 ? [q.answer] : [])]);
-  return [...new Set(values.map((v) => v.toLowerCase()))].sort((a, b) => b.length - a.length);
+function folded(text: string): string {
+  return text.normalize("NFKC").toLowerCase();
 }
 
-function withoutQuotes(text: string, quotable: string[]): string {
-  let rest = text.toLowerCase();
-  for (const quote of quotable) rest = rest.split(quote).join(" ");
+function longestFirst(values: string[]): string[] {
+  return [...new Set(values.map(folded))].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Template text that may be quoted without it being a claim, longest first:
+ * question prompts everywhere ("Does the valve pass the leak test?"), and a
+ * question's answer label (not text answers, which technicians type) only
+ * in that question's own finding. An answer label such as "Passed" in the
+ * summary is a claim about the inspection, not a quote. Notes are never
+ * removed: a note is technician free text and may carry instructions.
+ */
+function quotable(facts: ReportFacts, questionId: string | null): string[] {
+  const prompts = facts.questions.map((q) => q.prompt);
+  const question = facts.questions.find((q) => q.questionId === questionId);
+  const answer =
+    question !== undefined && question.type !== "text" && question.answer !== null && question.answer.length >= 3
+      ? [question.answer]
+      : [];
+  return longestFirst([...prompts, ...answer]);
+}
+
+function withoutQuotes(text: string, quotes: string[]): string {
+  let rest = folded(text);
+  for (const quote of quotes) rest = rest.split(quote).join(" ");
   return rest;
 }
 
 /** Narrative fields whose wording must agree with the result. */
-function narrative(content: ReportDraftContent): { path: string; text: string }[] {
+function narrative(content: ReportDraftContent): { path: string; text: string; questionId: string | null }[] {
   return [
-    { path: "summary", text: content.summary },
-    ...content.findings.map((finding, i) => ({ path: `findings[${i}].text`, text: finding.text })),
-    ...content.limitations.map((item, i) => ({ path: `limitations[${i}]`, text: item })),
+    { path: "summary", text: content.summary, questionId: null },
+    ...content.findings.map((finding, i) => ({ path: `findings[${i}].text`, text: finding.text, questionId: finding.questionId })),
+    ...content.limitations.map((item, i) => ({ path: `limitations[${i}]`, text: item, questionId: null })),
   ];
 }
 
@@ -183,7 +216,7 @@ function narrative(content: ReportDraftContent): { path: string; text: string }[
  *   failed question has a finding;
  * - next steps are failed rules' actions, each once;
  * - the re-inspection date equals the computed one, and no other date than
- *   it or the completion date appears in the text;
+ *   it or the completion date appears in the text, in any spelling;
  * - severity words name only severities of failed rules;
  * - the wording does not contradict the result (a conservative word list:
  *   see docs/reports/drafts.md).
@@ -218,11 +251,13 @@ export function validateDraft(content: ReportDraftContent, facts: ReportFacts): 
 
   const dates = new Set([facts.reinspectionDue, facts.completedOn]);
   const severities = new Set(facts.questions.flatMap((q) => q.failedRules.map((rule) => rule.severity)));
-  const quotable = quotedFacts(facts);
-  for (const { path, text: original } of narrative(content)) {
-    const text = withoutQuotes(original, quotable);
+  for (const { path, text: original, questionId } of narrative(content)) {
+    const text = withoutQuotes(original, quotable(facts, questionId));
     for (const date of text.match(DATE) ?? []) {
       if (!dates.has(date)) issues.push({ code: "date_not_in_facts", path, ref: date });
+    }
+    for (const date of text.match(OTHER_DATE) ?? []) {
+      issues.push({ code: "date_not_in_facts", path, ref: date.replace(/\.$/, "") });
     }
     for (const word of new Set((text.match(SEVERITY_WORDS) ?? []).map((w) => w.toLowerCase()))) {
       if (!severities.has(word as never)) issues.push({ code: "severity_not_in_results", path, ref: word });

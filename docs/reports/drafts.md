@@ -33,7 +33,9 @@ They list every question with its answer in words and the rules it failed, the f
 | `limitations` | up to 5, 1–300 characters each |
 | `reinspectionDue` | exactly the computed date |
 
-No other fields; no links, markup, backticks or invisible/control characters.
+No other fields; no links, markup, backticks, invisible/control characters, line or paragraph separators (U+2028/U+2029) or digits of other scripts, checked as written and after NFKC (full-width `＜b＞` or `ｈｔｔｐｓ:` count). Ordinary line breaks and accented letters are fine.
+
+`functions/test/reportAbuse.test.ts` covers disguised contradictions, other date spellings and technician notes or text answers that try to steer the model (they reach it only as quoted JSON data, never change the scoring facts, and a draft that follows them is refused).
 
 ## Validator issues
 
@@ -49,17 +51,17 @@ Each issue is `{code, path, ref?}`, sorted by path then code. The console explai
 | `action_not_allowed` | A next step is not an action of a failed rule |
 | `duplicate_action` | A next step is listed twice |
 | `reinspection_mismatch` | `reinspectionDue` differs from the computed date |
-| `date_not_in_facts` | The text mentions a date other than the completion or re-inspection date |
+| `date_not_in_facts` | The text mentions a date other than the completion or re-inspection date, or any date not written `YYYY-MM-DD` (`21/12/2026`, `2026.12.21`, `Dec 14th`, `21 December`, `March 2027`) |
 | `severity_not_in_results` | The text says *minor*, *major* or *critical* but no failed rule has that severity |
 | `contradicts_result` | The wording contradicts the result (below) |
 
 ### Contradiction check
 
-A conservative word list, applied to the summary, finding texts and limitations after removing quoted template text (question prompts and answer labels, never notes or text answers):
+A conservative word list, applied to the summary, finding texts and limitations after NFKC normalization (so full-width look-alikes count) and after removing quoted template text: question prompts anywhere, and a question's answer label only in that question's own finding (an answer label such as *Passed* in the summary is a claim). Notes and text answers are never removed, so copying a note is still a claim.
 
 | Result | Refused words |
 |---|---|
-| `pass` | fail, fails, failed, failing, failure |
+| `pass` | fail, fails, failed, failing, failure, failures |
 | `pass_with_findings` | the words above, and no findings, no defects, no issues, no problems, all checks passed, fully compliant |
 | `fail` | pass, passes, passed, passing, and the clean phrases above |
 
