@@ -23,7 +23,8 @@ import {
   submitInspection as submitInspectionHandler,
   type SubmissionStore,
 } from "./inspections/submitInspection.js";
-import { adminReportDraftStore } from "./reports/adminStore.js";
+import { approveReport as approveReportHandler, type ApprovedReportStore } from "./reports/approveReport.js";
+import { adminApprovedReportStore, adminReportDraftStore } from "./reports/adminStore.js";
 import { readAiProvider, reportModelFor } from "./reports/model.js";
 import { requestReportDraft as requestReportDraftHandler, type ReportDraftStore } from "./reports/requestReportDraft.js";
 import { reviewReportDraft as reviewReportDraftHandler } from "./reports/reviewReportDraft.js";
@@ -116,6 +117,17 @@ export const requestReportDraft = onCall({ ...callableOptions, timeoutSeconds: 6
 /** Supervisors and admins: approves (as drafted or edited) or rejects a report draft, once. */
 export const reviewReportDraft = onCall(callableOptions, (request) =>
   reviewReportDraftHandler(request, (reportDraftStore ??= adminReportDraftStore())),
+);
+
+let approvedReportStore: ApprovedReportStore | undefined;
+
+/**
+ * Supervisors and admins: renders the approved draft as a PDF, stores it
+ * with its SHA-256 and locks the inspection as `approved`. Idempotent per
+ * inspection.
+ */
+export const approveReport = onCall({ ...callableOptions, timeoutSeconds: 60 }, (request) =>
+  approveReportHandler(request, (approvedReportStore ??= adminApprovedReportStore(config.photoBucket))),
 );
 
 let foldStore: FoldStore | undefined;

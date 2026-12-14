@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Deny by default; only the photo paths below are open, and only as far as
+// Deny by default; only the photo and report paths below are open, and only as far as
 // their rules say. Access comes from the `org_id` and `role` custom claims;
 // inspection assignment and status are read from Firestore. Cloud Functions
 // use the Admin SDK, which is not subject to these rules.
@@ -62,6 +62,15 @@ service firebase.storage {
           && inspection(orgId, inspectionId).status in ['assigned', 'in_progress']
           && validUpload();
         allow read, update, delete: if false;
+      }
+
+      // Approved report PDFs, written by the `approveReport` callable only
+      // under a name derived from their SHA-256. Supervisors and admins read
+      // them; client viewers get access with the client viewer area.
+      match /reports/{file} {
+        allow get: if file.matches('^rep_[0-9a-f]{40}[.]pdf$')
+          && hasRole(orgId, ['supervisor', 'admin']);
+        allow list, write: if false;
       }
 
       // Processed photos: metadata-free JPEGs written by the function only.

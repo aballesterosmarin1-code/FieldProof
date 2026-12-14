@@ -151,6 +151,18 @@ const draftDoc = {
   decision: null,
   approvedContent: null,
 };
+const ACME_REPORT = `${ACME}/reports/rep_${"c".repeat(40)}`;
+// As `approveReport` stores it (content shortened).
+const reportDoc = {
+  inspectionId: "insp_matrix",
+  draftId: ACME_DRAFT.split("/").pop(),
+  result: "fail",
+  content: draftDoc.content,
+  pdfPath: `${ACME_INSPECTION}/reports/rep_${"c".repeat(40)}.pdf`,
+  sha256: "c".repeat(64),
+  approvedBy: "u-supervisor",
+  renderer: "fieldproof-pdf.v1",
+};
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -167,6 +179,7 @@ const baseDocs = [
   { path: ACME_CONFLICT, data: conflictDoc },
   { path: ACME_PHOTO, data: photoDoc },
   { path: ACME_DRAFT, data: draftDoc },
+  { path: ACME_REPORT, data: reportDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -312,6 +325,16 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => setDoc(doc(db, `${ACME}/ai_drafts/rpt_${"b".repeat(40)}`), draftDoc),
     (db) => updateDoc(doc(db, ACME_DRAFT), { status: "approved", approvedContent: draftDoc.content }),
     (db) => deleteDoc(doc(db, ACME_DRAFT)),
+  ],
+  "Read and list the org's approved reports": [
+    (db) => getDoc(doc(db, ACME_REPORT)),
+    (db) => getDocs(collection(db, `${ACME}/reports`)),
+  ],
+  // Written by the `approveReport` callable only.
+  "Create, change or delete an approved report": [
+    (db) => setDoc(doc(db, `${ACME}/reports/rep_${"d".repeat(40)}`), reportDoc),
+    (db) => updateDoc(doc(db, ACME_REPORT), { sha256: "d".repeat(64) }),
+    (db) => deleteDoc(doc(db, ACME_REPORT)),
   ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),

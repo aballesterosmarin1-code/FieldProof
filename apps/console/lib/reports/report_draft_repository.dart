@@ -145,6 +145,7 @@ final class ReportDraft {
     this.edited = false,
     this.allowedActions = const [],
     this.prompts = const {},
+    this.report,
   });
 
   final String draftId;
@@ -167,7 +168,46 @@ final class ReportDraft {
 
   /// Question prompts by ID, from the facts the draft was made from.
   final Map<String, String> prompts;
+
+  /// Set once `approveReport` turned this draft into the inspection's
+  /// locked report.
+  final ApprovedReportRef? report;
+
+  /// A copy with [report] set, as the server records it on the draft.
+  ReportDraft withReport(ApprovedReportRef report) => ReportDraft(
+    draftId: draftId,
+    inspectionId: inspectionId,
+    status: status,
+    model: model,
+    promptVersion: promptVersion,
+    content: content,
+    issues: issues,
+    createdAt: createdAt,
+    approvedContent: approvedContent,
+    decidedBy: decidedBy,
+    decisionNote: decisionNote,
+    edited: edited,
+    allowedActions: allowedActions,
+    prompts: prompts,
+    report: report,
+  );
 }
+
+/// The approved report a draft became: its ID and the PDF's SHA-256.
+final class ApprovedReportRef {
+  const ApprovedReportRef({required this.reportId, required this.sha256});
+
+  final String reportId;
+  final String sha256;
+}
+
+/// Outcome of `approveReport`.
+typedef ApproveReportResult = ({
+  String reportId,
+  String sha256,
+  String pdfPath,
+  bool created,
+});
 
 enum DraftRefusalReason {
   inspectionNotFound('inspection_not_found'),
@@ -179,6 +219,8 @@ enum DraftRefusalReason {
   draftNotPending('draft_not_pending'),
   draftOutdated('draft_outdated'),
   invalidEdit('invalid_edit'),
+  draftNotApproved('draft_not_approved'),
+  alreadyApproved('already_approved'),
   other('');
 
   const DraftRefusalReason(this.wireName);
@@ -210,6 +252,10 @@ enum DraftRefusalReason {
           'draft.',
     invalidEdit =>
       'Your edits do not agree with the inspection. Fix the points below.',
+    draftNotApproved => 'Approve the draft before approving the report.',
+    alreadyApproved =>
+      'This inspection already has an approved report; it cannot be '
+          'replaced.',
     other => 'The request failed. Check your connection and try again.',
   };
 }
@@ -252,6 +298,10 @@ abstract interface class ReportDraftRepository {
     ReportDraftContent? content,
     String? note,
   });
+
+  /// Renders the approved draft as the inspection's PDF report, records its
+  /// SHA-256 and locks the inspection. Throws [DraftRefused].
+  Future<ApproveReportResult> approveReport(String draftId);
 }
 
 /// Overridden in `main.dart` with the Firebase implementation and in tests

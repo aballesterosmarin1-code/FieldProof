@@ -133,6 +133,36 @@ class _ReportDraftPageState extends ConsumerState<ReportDraftPage> {
     );
   }
 
+  Future<void> _approveReport(BuildContext context, ReportDraft draft) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Approve the report and lock the inspection?'),
+        content: const Text(
+          'The approved text is rendered as a PDF and its SHA-256 recorded. '
+          'Afterwards the inspection takes no more answers, photos or '
+          'drafts, and the report cannot be replaced.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('approve-report-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Approve and lock'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () =>
+          ref.read(reportDraftRepositoryProvider).approveReport(draft.draftId),
+    );
+  }
+
   Future<void> _reject(BuildContext context, ReportDraft draft) async {
     final note = await showDialog<String>(
       context: context,
@@ -373,11 +403,52 @@ class _ReportDraftPageState extends ConsumerState<ReportDraftPage> {
                 Text('Next steps: ${content.nextSteps.join('; ')}'),
               Text('Next inspection: ${content.reinspectionDue}'),
             ],
+            const SizedBox(height: 16),
+            if (draft.report case final report?)
+              _lockedReport(context, report)
+            else ...[
+              const Text(
+                'Approving the report renders it as a PDF and locks the '
+                'inspection.',
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                key: const ValueKey('approve-report'),
+                onPressed: _busy ? null : () => _approveReport(context, draft),
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Approve report…'),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+
+  Widget _lockedReport(BuildContext context, ApprovedReportRef report) =>
+      Column(
+        key: const ValueKey('locked-report'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.lock_outline, size: 18),
+              SizedBox(width: 8),
+              Text('Report approved; the inspection is locked.'),
+            ],
+          ),
+          const SizedBox(height: 4),
+          SelectableText(
+            'PDF SHA-256: ${report.sha256}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
+          ),
+          Text(
+            'Anyone holding the PDF can check it against this value.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      );
 
   Widget _refusalText(BuildContext context) {
     final refusal = _refusal;

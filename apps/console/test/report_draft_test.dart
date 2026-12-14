@@ -243,5 +243,62 @@ void main() {
       reportDraftFrom('rpt_y', {'status': 42}).status,
       ReportDraftStatus.unknown,
     );
+    expect(draft.report, isNull);
+    final locked = reportDraftFrom('rpt_z', {
+      'status': 'approved',
+      'report': {'reportId': 'rep_1', 'sha256': 'f' * 64},
+    });
+    expect(locked.report?.reportId, 'rep_1');
+    expect(locked.report?.sha256, 'f' * 64);
+    expect(
+      reportDraftFrom('rpt_w', {
+        'report': {'reportId': 7},
+      }).report,
+      isNull,
+    );
+  });
+
+  Future<FakeReportDraftRepository> openApproved(WidgetTester tester) async {
+    final repo = await _open(tester, drafts: [_draft()]);
+    await tester.tap(find.byKey(const ValueKey('approve-draft')));
+    await tester.pumpAndSettle();
+    return repo;
+  }
+
+  testWidgets('approves the report after confirmation and shows its hash', (
+    tester,
+  ) async {
+    final repo = await openApproved(tester);
+    await tester.tap(find.byKey(const ValueKey('approve-report')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(repo.approvals, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('approve-report')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('approve-report-confirm')));
+    await tester.pumpAndSettle();
+    expect(repo.approvals, ['rpt_1']);
+    expect(find.byKey(const ValueKey('locked-report')), findsOneWidget);
+    expect(find.text('PDF SHA-256: ${'ab12' * 16}'), findsOneWidget);
+    expect(find.byKey(const ValueKey('approve-report')), findsNothing);
+  });
+
+  testWidgets('explains a refused report approval', (tester) async {
+    final repo = await openApproved(tester);
+    repo.approveRefusal = const DraftRefused(
+      DraftRefusalReason.alreadyApproved,
+      'already approved',
+    );
+    await tester.tap(find.byKey(const ValueKey('approve-report')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('approve-report-confirm')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(DraftRefusalReason.alreadyApproved.explanation),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('locked-report')), findsNothing);
   });
 }

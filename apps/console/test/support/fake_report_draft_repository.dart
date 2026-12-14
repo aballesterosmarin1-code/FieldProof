@@ -12,6 +12,10 @@ final class FakeReportDraftRepository implements ReportDraftRepository {
   >
   reviews = [];
   int requests = 0;
+  final List<String> approvals = [];
+
+  /// Thrown by the next [approveReport], when set.
+  DraftRefused? approveRefusal;
 
   ReportDraft? nextDraft;
   DraftRefused? nextRefusal;
@@ -96,5 +100,39 @@ final class FakeReportDraftRepository implements ReportDraftRepository {
       prompts: draft.prompts,
     );
     _changes.add(null);
+  }
+
+  @override
+  Future<ApproveReportResult> approveReport(String draftId) async {
+    approvals.add(draftId);
+    final refusal = approveRefusal;
+    if (refusal != null) {
+      approveRefusal = null;
+      throw refusal;
+    }
+    final i = drafts.indexWhere((d) => d.draftId == draftId);
+    final existing = drafts[i].report;
+    if (existing != null) {
+      return (
+        reportId: existing.reportId,
+        sha256: existing.sha256,
+        pdfPath:
+            'orgs/acme/inspections/insp_1/reports/${existing.reportId}.pdf',
+        created: false,
+      );
+    }
+    final sha = 'ab12' * 16;
+    final report = ApprovedReportRef(
+      reportId: 'rep_${sha.substring(0, 40)}',
+      sha256: sha,
+    );
+    drafts[i] = drafts[i].withReport(report);
+    _changes.add(null);
+    return (
+      reportId: report.reportId,
+      sha256: sha,
+      pdfPath: 'orgs/acme/inspections/insp_1/reports/${report.reportId}.pdf',
+      created: true,
+    );
   }
 }

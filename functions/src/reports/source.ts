@@ -27,6 +27,9 @@ export interface ReportInspection {
   revision: number | null;
   /** The stored `scoring` map, unchecked. */
   scoring: unknown;
+  assetId?: string | null;
+  /** Set by `approveReport` when the inspection was approved and locked. */
+  report?: { reportId: string; draftId: string; sha256: string; pdfPath: string } | null;
 }
 
 export interface ReportSource {

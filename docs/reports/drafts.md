@@ -12,6 +12,7 @@ Code: `functions/src/reports/` (callables, facts, validator, model boundary) and
 4. The model's JSON is checked for shape (`parseDraftContent`) and against the facts (`validateDraft`).
 5. Valid → stored as `draft` under `orgs/{org}/ai_drafts/{draftId}` for review. Invalid → stored as `invalid` with the issue codes only, never the model's text.
 6. `reviewReportDraft { draftId, decision, content?, note? }` approves (as drafted, or with the supervisor's edits) or rejects (reason required). Once per draft.
+7. `approveReport { draftId }` turns the approved draft into the inspection's PDF report and locks the inspection; see [approved reports](approved-reports.md).
 
 ### Facts
 

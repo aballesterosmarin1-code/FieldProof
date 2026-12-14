@@ -141,6 +141,18 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // --- Approved reports --------------------------------------------------
+
+      // Written only by the `approveReport` callable, in the transaction that
+      // locks the inspection (docs/reports/approved-reports.md): approved
+      // content, the PDF's path and SHA-256. Never changed afterwards. Read by
+      // supervisors and admins; client viewers get their own read path with
+      // the client viewer area.
+      match /reports/{reportId} {
+        allow read: if hasRole(orgId, ['supervisor', 'admin']);
+        allow write: if false;
+      }
+
       // --- Inspections -------------------------------------------------------
 
       // Created by the `assignInspection` callable; status, revision, result

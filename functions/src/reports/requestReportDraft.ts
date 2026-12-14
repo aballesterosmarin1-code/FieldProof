@@ -98,7 +98,9 @@ export type DraftRefusal =
   | "draft_not_found"
   | "draft_not_pending"
   | "draft_outdated"
-  | "invalid_edit";
+  | "invalid_edit"
+  | "draft_not_approved"
+  | "already_approved";
 
 export interface RequestReportDraftResponse {
   draftId: string;

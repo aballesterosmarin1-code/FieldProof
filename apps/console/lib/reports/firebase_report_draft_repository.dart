@@ -51,6 +51,17 @@ final class FirebaseReportDraftRepository implements ReportDraftRepository {
     'note': ?note,
   });
 
+  @override
+  Future<ApproveReportResult> approveReport(String draftId) async {
+    final data = await _call('approveReport', {'draftId': draftId});
+    return (
+      reportId: '${data['reportId']}',
+      sha256: '${data['sha256']}',
+      pdfPath: '${data['pdfPath']}',
+      created: data['created'] == true,
+    );
+  }
+
   Future<Map<String, Object?>> _call(
     String name,
     Map<String, Object?> payload,
@@ -88,6 +99,7 @@ void sortNewestFirst(List<ReportDraft> drafts) => drafts.sort((a, b) {
 ReportDraft reportDraftFrom(String id, Map<String, Object?> data) {
   final decision = data['decision'];
   final facts = data['facts'];
+  final report = data['report'];
   final created = data['createdAt'];
   return ReportDraft(
     draftId: id,
@@ -111,5 +123,14 @@ ReportDraft reportDraftFrom(String id, Map<String, Object?> data) {
         for (final q in facts['questions'] as List)
           if (q is Map) '${q['questionId']}': '${q['prompt']}',
     },
+    report:
+        report is Map &&
+            report['reportId'] is String &&
+            report['sha256'] is String
+        ? ApprovedReportRef(
+            reportId: report['reportId'] as String,
+            sha256: report['sha256'] as String,
+          )
+        : null,
   );
 }
