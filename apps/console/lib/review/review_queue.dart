@@ -8,6 +8,7 @@ import '../conflicts/conflict_repository.dart';
 import '../conflicts/conflict_resolver_page.dart';
 import '../photos/photo_gallery_page.dart';
 import '../photos/photo_repository.dart';
+import '../reports/report_draft_page.dart';
 import 'firebase_review_repository.dart' show reviewQueueLimit;
 import 'review_repository.dart';
 
@@ -218,7 +219,23 @@ class _ReviewQueueState extends ConsumerState<ReviewQueue> {
         '${item.templateId} v${item.templateVersion}',
       ].join(' · '),
     ),
-    trailing: _photosButton(context, item),
+    trailing: Wrap(
+      spacing: 8,
+      children: [
+        _photosButton(context, item),
+        FilledButton.tonalIcon(
+          key: ValueKey('report-${item.inspectionId}'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  ReportDraftPage(orgId: widget.session.orgId, item: item),
+            ),
+          ),
+          icon: const Icon(Icons.description_outlined),
+          label: const Text('Report'),
+        ),
+      ],
+    ),
   );
 
   Widget _conflictTile(

@@ -135,6 +135,22 @@ const photoDoc = {
   uploadedAt: null,
   reason: "not_jpeg",
 };
+const ACME_DRAFT = `${ACME}/ai_drafts/rpt_${"a".repeat(40)}`;
+// As `requestReportDraft` stores a valid draft (content shortened).
+const draftDoc = {
+  inspectionId: "insp_matrix",
+  kind: "report",
+  label: "AI draft - supervisor approval required",
+  status: "draft",
+  content: { summary: "Failed with 1 finding.", findings: [], nextSteps: [], limitations: [], reinspectionDue: "2026-12-21" },
+  issues: [],
+  model: "mock-report@1",
+  promptVersion: "report-draft.v1",
+  factsDigest: "0".repeat(64),
+  requestedBy: "u-supervisor",
+  decision: null,
+  approvedContent: null,
+};
 const baseDocs = [
   ...seed.orgs,
   acmeSite,
@@ -150,6 +166,7 @@ const baseDocs = [
   { path: ACME_EVENT, data: eventDoc },
   { path: ACME_CONFLICT, data: conflictDoc },
   { path: ACME_PHOTO, data: photoDoc },
+  { path: ACME_DRAFT, data: draftDoc },
 ];
 
 const siteId = (path: string) => path.split("/").pop()!;
@@ -285,6 +302,16 @@ const ACTIONS: Record<string, Operation[]> = {
     (db) => setDoc(doc(db, `${ACME_INSPECTION}/photos/01JF0000000000000000000011`), { ...photoDoc, status: "accepted" }),
     (db) => updateDoc(doc(db, ACME_PHOTO), { status: "accepted", reason: null }),
     (db) => deleteDoc(doc(db, ACME_PHOTO)),
+  ],
+  "Read and list the org's AI report drafts": [
+    (db) => getDoc(doc(db, ACME_DRAFT)),
+    (db) => getDocs(collection(db, `${ACME}/ai_drafts`)),
+  ],
+  // Written by the `requestReportDraft` and `reviewReportDraft` callables only.
+  "Create, change or delete an AI draft (including approving one)": [
+    (db) => setDoc(doc(db, `${ACME}/ai_drafts/rpt_${"b".repeat(40)}`), draftDoc),
+    (db) => updateDoc(doc(db, ACME_DRAFT), { status: "approved", approvedContent: draftDoc.content }),
+    (db) => deleteDoc(doc(db, ACME_DRAFT)),
   ],
   "Read or write any other path": [
     (db) => getDoc(doc(db, "users/u1")),

@@ -129,6 +129,18 @@ service cloud.firestore {
         }
       }
 
+      // --- AI drafts ----------------------------------------------------------
+
+      // Report drafts written by the `requestReportDraft` callable and
+      // decided through `reviewReportDraft` (docs/reports/drafts.md). A draft
+      // is not a report: only supervisors and admins, who review them, may
+      // read them; technicians and client viewers never see one. Clients
+      // never write them.
+      match /ai_drafts/{draftId} {
+        allow read: if hasRole(orgId, ['supervisor', 'admin']);
+        allow write: if false;
+      }
+
       // --- Inspections -------------------------------------------------------
 
       // Created by the `assignInspection` callable; status, revision, result

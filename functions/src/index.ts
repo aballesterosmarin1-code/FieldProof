@@ -23,6 +23,10 @@ import {
   submitInspection as submitInspectionHandler,
   type SubmissionStore,
 } from "./inspections/submitInspection.js";
+import { adminReportDraftStore } from "./reports/adminStore.js";
+import { readAiProvider, reportModelFor } from "./reports/model.js";
+import { requestReportDraft as requestReportDraftHandler, type ReportDraftStore } from "./reports/requestReportDraft.js";
+import { reviewReportDraft as reviewReportDraftHandler } from "./reports/reviewReportDraft.js";
 import { adminTemplateStore } from "./templates/adminStore.js";
 import {
   publishTemplateVersion as publishTemplateVersionHandler,
@@ -94,6 +98,24 @@ let conflictStore: ConflictStore | undefined;
  */
 export const resolveConflict = onCall(callableOptions, (request) =>
   resolveConflictHandler(request, (conflictStore ??= adminConflictStore())),
+);
+
+let reportDraftStore: ReportDraftStore | undefined;
+// `FIELDPROOF_AI_PROVIDER`: `mock` (default, emulators and CI) or `off`.
+const reportModel = reportModelFor(readAiProvider());
+
+/**
+ * Supervisors and admins: asks the model for a report draft of a submitted
+ * inspection; the draft is stored only when it agrees with the rule
+ * results. Idempotent per facts, model and prompt version.
+ */
+export const requestReportDraft = onCall({ ...callableOptions, timeoutSeconds: 60 }, (request) =>
+  requestReportDraftHandler(request, (reportDraftStore ??= adminReportDraftStore()), reportModel),
+);
+
+/** Supervisors and admins: approves (as drafted or edited) or rejects a report draft, once. */
+export const reviewReportDraft = onCall(callableOptions, (request) =>
+  reviewReportDraftHandler(request, (reportDraftStore ??= adminReportDraftStore())),
 );
 
 let foldStore: FoldStore | undefined;
