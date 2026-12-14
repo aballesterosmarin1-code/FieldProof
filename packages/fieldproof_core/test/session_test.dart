@@ -14,6 +14,36 @@ void main() {
       );
     });
 
+    test('reads a client viewer\'s client and ignores it for other roles', () {
+      expect(
+        OrgMembership.fromClaims({
+          'org_id': 'acme',
+          'role': 'client_viewer',
+          'client_id': 'harbor-properties',
+        })?.clientId,
+        'harbor-properties',
+      );
+      for (final bad in ['', 'Harbor Properties', 'a/b', 7, null]) {
+        expect(
+          OrgMembership.fromClaims({
+            'org_id': 'acme',
+            'role': 'client_viewer',
+            'client_id': bad,
+          }),
+          const OrgMembership(orgId: 'acme', role: Role.clientViewer),
+          reason: '$bad',
+        );
+      }
+      expect(
+        OrgMembership.fromClaims({
+          'org_id': 'acme',
+          'role': 'supervisor',
+          'client_id': 'harbor-properties',
+        })?.clientId,
+        isNull,
+      );
+    });
+
     final invalid = <String, Map<String, Object?>>{
       'no claims': {},
       'role only': {'role': 'admin'},

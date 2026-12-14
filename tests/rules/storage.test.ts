@@ -24,11 +24,21 @@ const paths = [
   `${STORED}/thumb.jpg`,
   `${STORED}/original.jpg`,
   `${INSPECTION}/uploads/01JFPH0T000000000000000002`,
+  `${INSPECTION}/reports/rep_${"a".repeat(40)}.pdf`,
+  `${INSPECTION}/reports/rep_${"a".repeat(40)}.PDF`,
+  `${INSPECTION}/reports/draft.pdf`,
   "orgs/acme/inspections/insp-1/photos/photo-1.jpg",
   "orgs/acme/reports/report-1.pdf",
   "public/logo.png",
 ];
-const [photoPath, thumbPath, otherFile, uploadPath, ...closedPaths] = paths as [string, string, string, string, ...string[]];
+const [photoPath, thumbPath, otherFile, uploadPath, reportPath, ...closedPaths] = paths as [
+  string,
+  string,
+  string,
+  string,
+  string,
+  ...string[],
+];
 
 const inspection = (assignees: string[], status: string) => ({
   assetId: "acme-asset-001",
@@ -292,6 +302,45 @@ describe("processed photos", () => {
       env.authenticatedContext("admin-x", otherOrgClaims.admin),
     ]) {
       await assertFails(getBytes(ref(context.storage(), path)));
+    }
+  });
+});
+
+describe("approved report PDFs", () => {
+  it("supervisors and admins of the org read a report PDF", async () => {
+    for (const context of [
+      env.authenticatedContext("sup-1", claims.supervisor),
+      env.authenticatedContext("admin-1", claims.admin),
+    ]) {
+      await assertSucceeds(getBytes(ref(context.storage(), reportPath)));
+    }
+  });
+
+  it("technicians, client viewers, other orgs and anonymous callers cannot read it", async () => {
+    for (const context of [
+      env.unauthenticatedContext(),
+      env.authenticatedContext("user-1"),
+      env.authenticatedContext("u-luis", claims.technician),
+      env.authenticatedContext("cv-1", claims.clientViewer),
+      env.authenticatedContext("sup-x", otherOrgClaims.supervisor),
+      env.authenticatedContext("admin-x", otherOrgClaims.admin),
+    ]) {
+      await assertFails(getBytes(ref(context.storage(), reportPath)));
+    }
+  });
+
+  it("nobody writes, replaces or lists reports", async () => {
+    for (const context of [
+      env.authenticatedContext("sup-1", claims.supervisor),
+      env.authenticatedContext("admin-1", claims.admin),
+    ]) {
+      const storage = context.storage();
+      await assertFails(uploadBytes(ref(storage, reportPath), photo, { contentType: "application/pdf" }));
+      await assertFails(
+        uploadBytes(ref(storage, `${INSPECTION}/reports/rep_${"b".repeat(40)}.pdf`), photo, { contentType: "application/pdf" }),
+      );
+      await assertFails(deleteObject(ref(storage, reportPath)));
+      await assertFails(listAll(ref(storage, `${INSPECTION}/reports`)));
     }
   });
 });

@@ -65,6 +65,22 @@ describe("readClaims", () => {
     });
   });
 
+  it("keeps a client viewer's valid client and drops it for other roles", () => {
+    expect(readClaims({ org_id: "acme", role: "client_viewer", client_id: "harbor-properties" })).toEqual({
+      org_id: "acme",
+      role: "client_viewer",
+      client_id: "harbor-properties",
+    });
+    expect(readClaims({ org_id: "acme", role: "client_viewer", client_id: "Harbor Properties" })).toEqual({
+      org_id: "acme",
+      role: "client_viewer",
+    });
+    expect(readClaims({ org_id: "acme", role: "supervisor", client_id: "harbor-properties" })).toEqual({
+      org_id: "acme",
+      role: "supervisor",
+    });
+  });
+
   it.each([
     ["missing", undefined],
     ["empty", {}],
@@ -97,6 +113,12 @@ describe("parseSetUserRoleRequest", () => {
     ["an unknown role", { uid: "luis", role: "owner" }],
     ["a client-chosen org", { uid: "luis", role: "admin", orgId: "globex" }],
     ["a raw claims object", { uid: "luis", role: "admin", claims: { org_id: "globex" } }],
+    ["a client viewer without a client", { uid: "luis", role: "client_viewer" }],
+    ["a client viewer with an empty client", { uid: "luis", role: "client_viewer", clientId: "" }],
+    ["a client viewer with a malformed client", { uid: "luis", role: "client_viewer", clientId: "Harbor/Props" }],
+    ["a client viewer with a too long client", { uid: "luis", role: "client_viewer", clientId: "a".repeat(65) }],
+    ["a client for another role", { uid: "luis", role: "supervisor", clientId: "harbor-properties" }],
+    ["a null client for another role", { uid: "luis", role: "supervisor", clientId: null }],
   ])("rejects %s", (_name, data) => {
     expect(() => parseSetUserRoleRequest(data)).toThrow(HttpsError);
   });
@@ -106,7 +128,7 @@ describe("setUserRole", () => {
   it("gives a user without claims a role in the admin's org", async () => {
     const result = await setUserRole({ auth: acmeAdmin, data: { uid: "luis", role: "technician" } }, store);
 
-    expect(result).toEqual({ uid: "luis", orgId: "acme", role: "technician", changed: true });
+    expect(result).toEqual({ uid: "luis", orgId: "acme", role: "technician", clientId: null, changed: true });
     expect(store.users.get("luis")).toEqual({ org_id: "acme", role: "technician" });
   });
 
@@ -114,6 +136,35 @@ describe("setUserRole", () => {
     await setUserRole({ auth: acmeAdmin, data: { uid: "priya", role: "admin" } }, store);
 
     expect(store.users.get("priya")).toEqual({ org_id: "acme", role: "admin", beta: true });
+  });
+
+  it("makes a user a client viewer of one client and moves them to another", async () => {
+    const first = await setUserRole(
+      { auth: acmeAdmin, data: { uid: "luis", role: "client_viewer", clientId: "harbor-properties" } },
+      store,
+    );
+    expect(first).toEqual({ uid: "luis", orgId: "acme", role: "client_viewer", clientId: "harbor-properties", changed: true });
+    expect(store.users.get("luis")).toEqual({ org_id: "acme", role: "client_viewer", client_id: "harbor-properties" });
+
+    const same = await setUserRole(
+      { auth: acmeAdmin, data: { uid: "luis", role: "client_viewer", clientId: "harbor-properties" } },
+      store,
+    );
+    expect(same.changed).toBe(false);
+
+    const moved = await setUserRole(
+      { auth: acmeAdmin, data: { uid: "luis", role: "client_viewer", clientId: "riverside-health" } },
+      store,
+    );
+    expect(moved.changed).toBe(true);
+    expect(store.users.get("luis")).toEqual({ org_id: "acme", role: "client_viewer", client_id: "riverside-health" });
+  });
+
+  it("removes the client when a client viewer gets another role", async () => {
+    store.users.set("dan", { org_id: "acme", role: "client_viewer", client_id: "harbor-properties", beta: true });
+    const result = await setUserRole({ auth: acmeAdmin, data: { uid: "dan", role: "supervisor" } }, store);
+    expect(result).toEqual({ uid: "dan", orgId: "acme", role: "supervisor", clientId: null, changed: true });
+    expect(store.users.get("dan")).toEqual({ org_id: "acme", role: "supervisor", beta: true });
   });
 
   it("does not write when nothing changes", async () => {

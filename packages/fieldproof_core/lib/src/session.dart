@@ -4,16 +4,26 @@ import 'role.dart';
 /// Kept identical to `ORG_ID_PATTERN` in `functions/src/claims/roles.ts`.
 final RegExp orgIdPattern = RegExp(r'^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$');
 
+/// Pattern for client IDs (a site's `clientId`, a client viewer's
+/// `client_id` claim): lowercase slugs of 3–64 characters. Kept identical to
+/// `CLIENT_ID_PATTERN` in `functions/src/claims/roles.ts`.
+final RegExp clientIdPattern = RegExp(r'^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$');
+
 /// A user's place in one organization, read from the `org_id` and `role`
 /// custom claims of their ID token.
 ///
 /// Claims are issued by the `setUserRole` Cloud Function. Apps only use them
 /// to decide what to show; security rules enforce access on the server.
 final class OrgMembership {
-  const OrgMembership({required this.orgId, required this.role});
+  const OrgMembership({required this.orgId, required this.role, this.clientId});
 
   final String orgId;
   final Role role;
+
+  /// The client whose approved reports a client viewer reads (`client_id`
+  /// claim). Always null for other roles, and for a client viewer whose
+  /// claim is missing or malformed, who then sees no report.
+  final String? clientId;
 
   /// Reads the membership from decoded token claims.
   ///
@@ -26,7 +36,18 @@ final class OrgMembership {
       return null;
     }
     try {
-      return OrgMembership(orgId: orgId, role: Role.fromWire(role));
+      final parsed = Role.fromWire(role);
+      final clientId = claims['client_id'];
+      return OrgMembership(
+        orgId: orgId,
+        role: parsed,
+        clientId:
+            parsed == Role.clientViewer &&
+                clientId is String &&
+                clientIdPattern.hasMatch(clientId)
+            ? clientId
+            : null,
+      );
     } on FormatException {
       return null;
     }
@@ -34,13 +55,18 @@ final class OrgMembership {
 
   @override
   bool operator ==(Object other) =>
-      other is OrgMembership && other.orgId == orgId && other.role == role;
+      other is OrgMembership &&
+      other.orgId == orgId &&
+      other.role == role &&
+      other.clientId == clientId;
 
   @override
-  int get hashCode => Object.hash(orgId, role);
+  int get hashCode => Object.hash(orgId, role, clientId);
 
   @override
-  String toString() => 'OrgMembership($orgId, ${role.wireName})';
+  String toString() =>
+      'OrgMembership($orgId, ${role.wireName}'
+      '${clientId == null ? '' : ', $clientId'})';
 }
 
 /// Who is using the app right now, as far as the client knows.
@@ -101,6 +127,9 @@ final class ActiveSession extends Session {
 
   Role get role => membership.role;
   String get orgId => membership.orgId;
+
+  /// The client viewer's client, null for every other role.
+  String? get clientId => membership.clientId;
 
   @override
   bool operator ==(Object other) =>

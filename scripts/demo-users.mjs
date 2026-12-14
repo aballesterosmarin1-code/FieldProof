@@ -28,7 +28,7 @@ const DEMO_USERS = [
   { email: "luis.technician@acme-demo.example", displayName: "Luis (technician)", org: "acme", role: "technician" },
   { email: "mara.technician@acme-demo.example", displayName: "Mara (technician)", org: "acme", role: "technician" },
   { email: "priya.supervisor@acme-demo.example", displayName: "Priya (supervisor)", org: "acme", role: "supervisor" },
-  { email: "daniel.client@acme-demo.example", displayName: "Daniel (client viewer)", org: "acme", role: "client_viewer" },
+  { email: "daniel.client@acme-demo.example", displayName: "Daniel (client viewer)", org: "acme", role: "client_viewer", clientId: "harbor-properties" },
   { email: "ana.admin@acme-demo.example", displayName: "Ana (admin)", org: "acme", role: "admin" },
   { email: "omar.admin@globex-demo.example", displayName: "Omar (admin, Globex)", org: "globex", role: "admin" },
   { email: "sofia.technician@globex-demo.example", displayName: "Sofia (technician, Globex)", org: "globex", role: "technician" },
@@ -65,7 +65,12 @@ async function assignClaims(baseUrl, user) {
   if (!localId) throw new Error(`Account ${user.email} not found after sign-up.`);
   await adminPost(baseUrl, "accounts:update", {
     localId,
-    customAttributes: JSON.stringify({ org_id: user.org, role: user.role }),
+    customAttributes: JSON.stringify({
+      org_id: user.org,
+      role: user.role,
+      // Client viewers read only their own client's approved reports.
+      ...(user.clientId ? { client_id: user.clientId } : {}),
+    }),
   });
 }
 

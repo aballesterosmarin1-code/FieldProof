@@ -1,6 +1,6 @@
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 
-import { isRole, readClaims, type FieldProofClaims, type RoleName } from "./roles.js";
+import { CLIENT_ID_PATTERN, isRole, readClaims, type FieldProofClaims, type RoleName } from "./roles.js";
 
 /** Payload of the `setUserRole` callable. */
 export interface SetUserRoleRequest {
@@ -8,6 +8,8 @@ export interface SetUserRoleRequest {
   uid: string;
   /** New role in the caller's org. */
   role: RoleName;
+  /** Required for `client_viewer` (the client whose reports they read), refused for other roles. */
+  clientId?: string;
 }
 
 /** Response of the `setUserRole` callable. */
@@ -15,6 +17,8 @@ export interface SetUserRoleResponse {
   uid: string;
   orgId: string;
   role: RoleName;
+  /** The client of a client viewer, null for other roles. */
+  clientId: string | null;
   /** False when the user already had exactly this org and role (nothing written). */
   changed: boolean;
 }
@@ -41,7 +45,7 @@ export function parseSetUserRoleRequest(data: unknown): SetUserRoleRequest {
     throw new HttpsError("invalid-argument", "Expected an object with uid and role.");
   }
   const record = data as Record<string, unknown>;
-  const unknownKeys = Object.keys(record).filter((key) => key !== "uid" && key !== "role");
+  const unknownKeys = Object.keys(record).filter((key) => key !== "uid" && key !== "role" && key !== "clientId");
   if (unknownKeys.length > 0) {
     throw new HttpsError("invalid-argument", `Unexpected field(s): ${unknownKeys.sort().join(", ")}.`);
   }
@@ -52,11 +56,22 @@ export function parseSetUserRoleRequest(data: unknown): SetUserRoleRequest {
   if (!isRole(role)) {
     throw new HttpsError("invalid-argument", "role must be one of technician, supervisor, client_viewer, admin.");
   }
+  const { clientId } = record;
+  if (role === "client_viewer") {
+    if (typeof clientId !== "string" || !CLIENT_ID_PATTERN.test(clientId)) {
+      throw new HttpsError("invalid-argument", "A client viewer needs a clientId: a lowercase slug of 3 to 64 characters.");
+    }
+    return { uid, role, clientId };
+  }
+  if (clientId !== undefined) {
+    throw new HttpsError("invalid-argument", "Only client viewers have a clientId.");
+  }
   return { uid, role };
 }
 
 /**
- * Sets the `org_id` and `role` custom claims of a user.
+ * Sets the `org_id` and `role` custom claims of a user, and `client_id` for
+ * client viewers (the only role scoped to one client of the org).
  *
  * Authorization is checked here, not in the client: the caller must be an
  * admin according to their verified ID token, and can only manage users who
@@ -80,7 +95,7 @@ export async function setUserRole(
     throw new HttpsError("permission-denied", "Only org admins can manage roles.");
   }
 
-  const { uid, role } = parseSetUserRoleRequest(request.data);
+  const { uid, role, clientId } = parseSetUserRoleRequest(request.data);
   if (uid === request.auth.uid) {
     throw new HttpsError("failed-precondition", "Admins cannot change their own role; ask another admin.");
   }
@@ -94,10 +109,13 @@ export async function setUserRole(
     throw new HttpsError("not-found", "No such user.");
   }
 
-  const next: FieldProofClaims = { org_id: caller.org_id, role };
-  const changed = current["org_id"] !== next.org_id || current["role"] !== next.role;
+  const next: FieldProofClaims = { org_id: caller.org_id, role, ...(clientId === undefined ? {} : { client_id: clientId }) };
+  const changed =
+    current["org_id"] !== next.org_id || current["role"] !== next.role || current["client_id"] !== next.client_id;
   if (changed) {
-    await store.setClaims(uid, { ...current, ...next });
+    // A client ID left over from an earlier client viewer role is dropped.
+    const { client_id: _old, ...others } = current;
+    await store.setClaims(uid, { ...others, ...next });
   }
-  return { uid, orgId: next.org_id, role, changed };
+  return { uid, orgId: next.org_id, role, clientId: clientId ?? null, changed };
 }

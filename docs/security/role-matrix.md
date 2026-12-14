@@ -1,6 +1,6 @@
 # Role matrix
 
-Who can do what in FieldProof today (week 3). Access comes only from two custom claims on the Firebase ID token, `org_id` and `role`, which only the `setUserRole` callable (or the one-off bootstrap of an org's first admin) can set. See the [threat model](threat-model.md) for why the boundaries are drawn this way.
+Who can do what in FieldProof today (week 10). Access comes only from custom claims on the Firebase ID token — `org_id` and `role`, plus `client_id` for client viewers — which only the `setUserRole` callable (or the one-off bootstrap of an org's first admin) can set. See the [threat model](threat-model.md) for why the boundaries are drawn this way.
 
 Roles (wire names, identical in `fieldproof_core`, `functions/src/claims/roles.ts` and `firebase/firestore.rules`):
 
@@ -47,30 +47,39 @@ This table is executable: `tests/rules/role-matrix.test.ts` reads it and checks 
 | Create, change or delete a conflict, a resolution marker or a resolution event | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Read and list photo records of all the org's inspections | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Create, change or delete a photo record | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Read and list the org's AI report drafts | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Create, change or delete an AI draft (including approving one) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Read and list all the org's approved reports | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Read and list approved reports of the viewer's own client | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Create, change or delete an approved report | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Read or write any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 <!-- role-matrix:firestore:end -->
 
 Notes:
 
-- Client viewers get no site or asset access yet. They will read approved reports for their own client's sites only (`clientId`), which arrive with the client viewer (roadmap week 7).
+- Client viewers get no site, asset, inspection, conflict, photo or draft access. They read only approved reports whose `clientId` (copied from the inspected site when the report is approved) equals their `client_id` claim, and their list queries must filter on `clientId`. A report without a client, or a viewer without a `client_id`, matches nothing. See [the client viewer area](../reports/client-viewer.md).
 - `lastInspectionAt` is written by Cloud Functions (Admin SDK, not subject to rules) when an inspection is approved.
 - Orgs are created by functions; there is no client path to create one.
 - Inspections are created only by the `assignInspection` callable, and their status, revision, result and score only by functions. A technician reads an inspection, lists it (with an `assignees array-contains <own uid>` filter) and reads its events only while assigned to it.
 - An assigned technician appends `answer`, `note` and `signature` events to an open (`assigned` or `in_progress`) inspection: client ULID as ID, `authorUid` = caller, `receivedAt` = server time, `baseRevision` no newer than the inspection. Events are never changed or deleted. The author may rewrite their own event while assigned (also after submission) only if the rewrite changes nothing, `receivedAt` included; that is how a device confirms a write whose acknowledgement it lost ([sync protocol](../sync/protocol.md)). Covered in `tests/rules/inspections.test.ts`; see also [assignments and the runner](../inspections/assignments-and-runner.md).
 - Conflict documents (`inspections/{id}/conflicts/{conflictId}`) are written only by the fold and read only by supervisors and admins, assigned technicians included in the refusal: candidates carry other technicians' answers. A supervisor decides through the `resolveConflict` callable, which appends a `resolution` event (no client may create that type) and keeps a marker under `resolutions/`, closed to every client. Covered in `tests/rules/inspections.test.ts`; see [the sync protocol](../sync/protocol.md#conflicts).
 - Photo records (`inspections/{id}/photos/{photoId}`) are written only by the `onPhotoUploaded` function: accepted (paths, size, SHA-256) or rejected with a reason code. They have the inspection's readers, so an assigned technician sees the outcome of their uploads (`tests/rules/inspections.test.ts`); see [the photo pipeline](../photos/pipeline.md).
+- AI report drafts (`orgs/{org}/ai_drafts/{draftId}`) are written only by the `requestReportDraft` and `reviewReportDraft` callables and read only by supervisors and admins. A draft is not a report: technicians and client viewers never read one. See [report drafts](../reports/drafts.md).
+- Approved reports (`orgs/{org}/reports/{reportId}`) are written only by the `approveReport` callable, in the same transaction that sets the inspection to `approved`, and never change afterwards. Supervisors and admins read them; client viewers read their own client's reports only. See [approved reports](../reports/approved-reports.md).
 - Templates and their versions are written only by the `publishTemplateVersion` callable, so even admins cannot change a published version from a client. See [the rule language](../templates/rule-language.md).
 
 ## Cloud Storage
 
-Everything is closed except the photo paths (`firebase/storage.rules`, tested in `tests/rules/storage.test.ts`; see [the photo pipeline](../photos/pipeline.md)).
+Everything is closed except the photo and report paths (`firebase/storage.rules`, tested in `tests/rules/storage.test.ts`; see [the photo pipeline](../photos/pipeline.md)).
 
 | Action | technician | supervisor | client_viewer | admin | other-org roles | no claims | signed out |
 |---|---|---|---|---|---|---|---|
 | Upload a photo to `uploads/{photoId}` of an open inspection | ✅ (assigned only) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Overwrite, read back or delete an upload | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Read `photos/{photoId}/photo.jpg` and `thumb.jpg` | ✅ (assigned only) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Write processed photos, list folders, any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Read an approved report PDF `reports/rep_<hash>.pdf` | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Read the PDF of an approved report of the viewer's own client (the report document must point at that file) | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Write processed photos or reports, list folders, any other path | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 An upload must be a JPEG of 1 byte to 8 MiB with exactly the custom metadata `questionId` and `uploadedBy` (= the caller), under a ULID photo ID, on an inspection that is `assigned` or `in_progress` and lists the caller as assignee (read from Firestore).
 
@@ -87,8 +96,11 @@ Callables check the caller's verified token themselves; rules do not apply to th
 | `assignInspection` (always into the caller's org, technicians of that org only) | ❌ | ✅ | ❌ | ✅ | ✅ (own org only) | ❌ | ❌ |
 | `resolveConflict` (inspections of the caller's org only) | ❌ | ✅ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
 | `submitInspection` (inspections the caller is assigned to, in the caller's org) | ✅ (assigned only, else `not-found`) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `requestReportDraft` (submitted inspections of the caller's org only) | ❌ | ✅ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
+| `reviewReportDraft` (drafts of the caller's org only, once per draft) | ❌ | ✅ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
+| `approveReport` (approved drafts of the caller's org only, once per inspection) | ❌ | ✅ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
 
-`setUserRole` never takes an org from the payload: the target is always moved into the caller's org. Users of another org get the same `not-found` as unknown UIDs. Covered by `functions/test/setUserRole.test.ts` and, against the Auth emulator, `npm run test:auth`. `publishTemplateVersion` likewise takes the org from the token, so an admin of another org can only publish into their own org; it is covered by `functions/test/publishTemplateVersion.test.ts`. `assignInspection` reads assets, templates and assignees only in the caller's org; users of another org, other roles and unknown UIDs all get `invalid_assignee` (`functions/test/assignInspection.test.ts`). `resolveConflict` looks the inspection up in the caller's org only, so another org's inspection is `inspection_not_found` (`functions/test/conflictResolution.test.ts`). `submitInspection` treats an inspection of another org and one the technician is not assigned to alike (`inspection_not_found`); supervisors and admins review submissions but cannot submit for a technician (`functions/test/submitInspection.test.ts`).
+`setUserRole` never takes an org from the payload: the target is always moved into the caller's org. A `client_viewer` role needs a `clientId` (stored as the `client_id` claim); other roles refuse one, and changing a client viewer to another role removes the claim. Users of another org get the same `not-found` as unknown UIDs. Covered by `functions/test/setUserRole.test.ts` and, against the Auth emulator, `npm run test:auth`. `publishTemplateVersion` likewise takes the org from the token, so an admin of another org can only publish into their own org; it is covered by `functions/test/publishTemplateVersion.test.ts`. `assignInspection` reads assets, templates and assignees only in the caller's org; users of another org, other roles and unknown UIDs all get `invalid_assignee` (`functions/test/assignInspection.test.ts`). `resolveConflict` looks the inspection up in the caller's org only, so another org's inspection is `inspection_not_found` (`functions/test/conflictResolution.test.ts`). `submitInspection` treats an inspection of another org and one the technician is not assigned to alike (`inspection_not_found`); supervisors and admins review submissions but cannot submit for a technician (`functions/test/submitInspection.test.ts`). `requestReportDraft` and `reviewReportDraft` read the inspection and the draft in the caller's org only, so another org's are `inspection_not_found` / `draft_not_found`; client viewers never see a draft (`functions/test/reportDrafts.test.ts`, [report drafts](../reports/drafts.md)). `approveReport` reads the draft in the caller's org only (`draft_not_found` otherwise) and turns one approved draft per inspection into the locked report (`functions/test/approveReport.test.ts`, [approved reports](../reports/approved-reports.md)).
 
 ## App navigation
 
