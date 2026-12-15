@@ -2,7 +2,7 @@
 
 **Offline-first inspections for field maintenance teams.** FieldProof lets technicians complete checklists, capture photos and sign off with no connectivity, then syncs safely when the signal returns. Supervisors resolve conflicts and approve reports before a client sees them.
 
-> **Status:** early development, following an 8-week roadmap (see below). The Dart workspace and app shells are in place; features are not built yet. All companies, sites, assets and photos are synthetic or staged; this is not a certified compliance record.
+> **Status:** release candidate **1.0.0-rc.1**, following an 8-week roadmap (see below). The demo workflow runs end to end on the Firebase emulators; what v1 includes and what waits for v1.1 is in the [v1 scope](docs/release/v1-scope.md), changes in the [changelog](CHANGELOG.md). Nothing is deployed yet. All companies, sites, assets and photos are synthetic or staged; this is not a certified compliance record.
 
 ## The problem
 
@@ -123,7 +123,7 @@ npm run test:rules         # deny-by-default Firestore and Storage rules tests
 npm --prefix functions run check   # functions typecheck, unit tests and build
 ```
 
-Demo accounts and synthetic data: `npm run demo:users` and `npm run seed` while the emulators run. Full setup, emulator ports, demo accounts and CI jobs: [docs/setup.md](docs/setup.md).
+Demo data while the emulators run: `npm run demo:reset` clears the emulators and loads the demo accounts, synthetic sites and assets, a published template and an inspection assigned to two technicians (`npm run demo:seed` adds what is missing without clearing). Full setup, emulator ports, demo accounts and CI jobs: [docs/setup.md](docs/setup.md).
 
 Run the apps:
 
@@ -132,4 +132,4 @@ cd apps/console && flutter run -d chrome   # web console
 cd apps/mobile && flutter run              # technician app on a device or emulator
 ```
 
-Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md), [conflict semantics](docs/sync/conflicts.md), [photo pipeline](docs/photos/pipeline.md), [photo policy](docs/photos/policy.md), [submission and review](docs/inspections/submission-and-review.md), [staging setup, deployment and rollback](docs/operations/staging.md), [backup and restore](docs/operations/backup-and-restore.md), [incident playbook](docs/operations/incident-playbook.md), [privacy and data retention](docs/security/privacy-notice.md).
+Project documents: [setup](docs/setup.md), [charter](docs/charter.md), [personas](docs/personas.md), [glossary](docs/glossary.md), [ADR 0001](docs/adr/0001-offline-first-on-firebase.md), [role matrix](docs/security/role-matrix.md), [threat model](docs/security/threat-model.md), [offline sync protocol](docs/sync/protocol.md), [read and write cost model](docs/sync/cost-model.md), [conflict semantics](docs/sync/conflicts.md), [photo pipeline](docs/photos/pipeline.md), [photo policy](docs/photos/policy.md), [submission and review](docs/inspections/submission-and-review.md), [staging setup, deployment and rollback](docs/operations/staging.md), [backup and restore](docs/operations/backup-and-restore.md), [incident playbook](docs/operations/incident-playbook.md), [privacy and data retention](docs/security/privacy-notice.md), [v1 scope](docs/release/v1-scope.md), [changelog](CHANGELOG.md).

@@ -1,7 +1,7 @@
 name: fieldproof_auth
 description: Sign-in, session state and role claims shared by the FieldProof mobile app and web console.
 publish_to: none
-version: 0.1.0
+version: 1.0.0-rc.1
 resolution: workspace
 
 environment:
@@ -11,7 +11,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  fieldproof_core: ^0.1.0
+  fieldproof_core: ^1.0.0-rc.1
   firebase_auth: ^7.1.0
   firebase_core: ^5.2.0
   flutter_riverpod: ^3.5.0

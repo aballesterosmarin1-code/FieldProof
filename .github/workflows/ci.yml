@@ -117,6 +117,24 @@ jobs:
         run: npm run test:conflicts
       - name: Restore rehearsal (export, import into a fresh emulator, compare)
         run: npm run rehearse:restore
+      - name: Demo reset and seed through the real callables (run reset, seed, reset)
+        run: npm run smoke:demo
+
+  release-tools:
+    name: Release tools (changelog generator, demo script)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The changelog generator reads the merge history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm run test:scripts
+      - name: Changelog generator runs on the real history
+        run: node scripts/changelog.mjs --stdout > /dev/null
 
   staging-config:
     name: Staging infrastructure (Terraform)

@@ -1,7 +1,7 @@
 name: fieldproof_mobile
 description: FieldProof technician app (Android and iOS) for offline-first inspections.
 publish_to: none
-version: 0.1.0+1
+version: 1.0.0-rc.1+2
 resolution: workspace
 
 environment:
@@ -13,8 +13,8 @@ dependencies:
     sdk: flutter
   cloud_firestore: ^7.2.0
   cloud_functions: ^7.1.0
-  fieldproof_auth: ^0.1.0
-  fieldproof_core: ^0.1.0
+  fieldproof_auth: ^1.0.0-rc.1
+  fieldproof_core: ^1.0.0-rc.1
   flutter_riverpod: ^3.5.0
   material_ui: ^1.11.1
   sqlite3: ^3.9.3
