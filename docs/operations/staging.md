@@ -108,7 +108,7 @@ until it is ready (Firestore → Indexes shows the state).
 | A function | Revert the commit on `main`, run the workflow with `functions`. | Functions are not versioned by Firebase; the previous source is the rollback. Events written meanwhile are folded again by the next event (the fold is rebuilt from the whole log). |
 | A function that must stop now | `gcloud functions delete <name> --region europe-west1 --project <project>` or set its max instances to 0 in Cloud Run; redeploy from `main` afterwards. | Callables then fail; apps keep working offline and their queues retry. |
 | An index | Redeploy the previous `firestore.indexes.json`. | A deploy without `--force` does not delete indexes missing from the file. |
-| Data | Point-in-time recovery (last 7 days) or a daily backup restored **into a new database**, then compared before switching. | Rehearsal planned for roadmap week 12. |
+| Data | Point-in-time recovery (last 7 days) or a daily backup restored **into a new database**, then compared before switching. | [Backup and restore](backup-and-restore.md); rehearsed on the emulators in CI, not yet on staging. |
 | Infrastructure | `terraform plan` with the previous commit of `infra/staging`; state history is in the versioned state bucket. | The project and Firestore refuse deletion by design. |
 
 ## App Check

@@ -50,7 +50,7 @@ Each event is `orgs/{orgId}/inspections/{inspectionId}/events/{ulid}`:
 |---|---|
 | `type` | `answer`, `note` or `signature` (photo references and submission come later) |
 | `questionId` | Required for answers, optional for notes, absent for signatures |
-| `value` | Answer value (bool, number or 1–2,000 characters), note text (1–2,000), or the signature text |
+| `value` | Answer value (bool, number within ±1e9 — NaN and ±Infinity are refused — or 1–2,000 characters), note text (1–2,000), or the signature text |
 | `authorUid` | The caller |
 | `deviceId` | The app install's ID, created on first start and stored with the [local sync queue](../sync/protocol.md#local-queue-on-the-device) |
 | `baseRevision` | The inspection revision the device last saw; may not exceed the server's |

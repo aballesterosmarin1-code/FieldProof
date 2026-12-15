@@ -200,6 +200,15 @@ service cloud.firestore {
         // `receivedAt`, so it cannot move an event in server order; the
         // author may confirm their own event this way while still assigned,
         // even after the inspection was submitted.
+        // A number answer the scoring engines can read: within ±1e9
+        // (`maxAbsNumber` in both engines). The REST API accepts NaN and
+        // ±Infinity as doubles; both range comparisons are false for NaN and
+        // one is false for an infinity, so they are refused here rather than
+        // stored and ignored by the fold.
+        function isAnswerNumber(value) {
+          return value is number && value >= -1000000000 && value <= 1000000000;
+        }
+
         function validEvent(data) {
           return data.keys().hasAll(['type', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
             && data.keys().hasOnly(['type', 'questionId', 'value', 'authorUid', 'deviceId', 'baseRevision', 'clientCreatedAt', 'receivedAt'])
@@ -213,7 +222,7 @@ service cloud.firestore {
             && (
               (data.type == 'answer'
                 && isText(data.get('questionId', null), 64)
-                && (data.value is bool || data.value is number || isText(data.value, 2000)))
+                && (data.value is bool || isAnswerNumber(data.value) || isText(data.value, 2000)))
               || (data.type == 'note'
                 && optionalText(data, 'questionId', 64)
                 && isText(data.value, 2000))
