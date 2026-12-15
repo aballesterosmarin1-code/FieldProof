@@ -87,6 +87,13 @@ Future<FakeReportDraftRepository> _open(
 }
 
 void main() {
+  test('explains an exhausted AI budget', () {
+    final reason = DraftRefusalReason.fromWire('ai_budget_exhausted');
+    expect(reason, DraftRefusalReason.aiBudgetExhausted);
+    expect(reason.explanation, contains('budget'));
+    expect(reason.explanation, contains('yourself'));
+  });
+
   testWidgets('requests a draft and shows it with the AI label', (
     tester,
   ) async {

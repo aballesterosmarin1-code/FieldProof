@@ -7,13 +7,14 @@ import { DeployConfigError, readDeployConfig } from "../src/deployConfig.js";
 
 describe("readDeployConfig", () => {
   it("defaults to no App Check enforcement and the default bucket", () => {
-    const defaults = { enforceAppCheck: false, photoBucket: undefined, serviceAccount: undefined };
+    const defaults = { enforceAppCheck: false, photoBucket: undefined, serviceAccount: undefined, aiDailyDraftLimit: 200 };
     expect(readDeployConfig({})).toEqual(defaults);
     expect(
       readDeployConfig({
         FIELDPROOF_ENFORCE_APP_CHECK: "",
         FIELDPROOF_PHOTO_BUCKET: "",
         FIELDPROOF_FUNCTIONS_SERVICE_ACCOUNT: "",
+        FIELDPROOF_AI_DAILY_DRAFT_LIMIT: "",
       }),
     ).toEqual(defaults);
   });
@@ -24,13 +25,23 @@ describe("readDeployConfig", () => {
         FIELDPROOF_ENFORCE_APP_CHECK: "true",
         FIELDPROOF_PHOTO_BUCKET: "fieldproof-staging-photos",
         FIELDPROOF_FUNCTIONS_SERVICE_ACCOUNT: "fieldproof-functions@fieldproof-staging.iam.gserviceaccount.com",
+        FIELDPROOF_AI_DAILY_DRAFT_LIMIT: "50",
       }),
     ).toEqual({
       enforceAppCheck: true,
       photoBucket: "fieldproof-staging-photos",
       serviceAccount: "fieldproof-functions@fieldproof-staging.iam.gserviceaccount.com",
+      aiDailyDraftLimit: 50,
     });
     expect(readDeployConfig({ FIELDPROOF_ENFORCE_APP_CHECK: "false" }).enforceAppCheck).toBe(false);
+  });
+
+  it.each(["0", "1", "10000"])("accepts AI draft limit %j", (value) => {
+    expect(readDeployConfig({ FIELDPROOF_AI_DAILY_DRAFT_LIMIT: value }).aiDailyDraftLimit).toBe(Number(value));
+  });
+
+  it.each(["-1", "10001", "1.5", "01", " 5", "1e3", "abc", "9999999"])("refuses AI draft limit %j", (value) => {
+    expect(() => readDeployConfig({ FIELDPROOF_AI_DAILY_DRAFT_LIMIT: value })).toThrow(DeployConfigError);
   });
 
   it.each(["TRUE", "1", "yes", "on", " true"])("refuses %j as a boolean", (value) => {
@@ -132,6 +143,10 @@ describe("functions/.env.staging", () => {
     expect(projectId).toBeDefined();
     expect(config.photoBucket).toBe(`${projectId}-photos`);
     expect(config.serviceAccount).toBe(`fieldproof-functions@${projectId}.iam.gserviceaccount.com`);
+  });
+
+  it("caps staging report drafts below the default", () => {
+    expect(readDeployConfig(env).aiDailyDraftLimit).toBe(50);
   });
 
   it("keeps App Check on callables in monitoring mode until the apps send tokens", () => {

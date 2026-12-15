@@ -215,6 +215,7 @@ enum DraftRefusalReason {
   factsUnavailable('facts_unavailable'),
   aiDisabled('ai_disabled'),
   modelUnavailable('model_unavailable'),
+  aiBudgetExhausted('ai_budget_exhausted'),
   draftNotFound('draft_not_found'),
   draftNotPending('draft_not_pending'),
   draftOutdated('draft_outdated'),
@@ -240,6 +241,9 @@ enum DraftRefusalReason {
     modelUnavailable =>
       'The drafting model did not answer. Try again later or write the '
           'report yourself.',
+    aiBudgetExhausted =>
+      'Your organization has used today\'s AI drafting budget. Write the '
+          'report yourself or request a draft tomorrow.',
     inspectionNotSubmitted ||
     inspectionNotFound => 'Only submitted inspections get a report.',
     factsUnavailable =>

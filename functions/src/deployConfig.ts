@@ -1,3 +1,5 @@
+import { DEFAULT_DAILY_DRAFT_LIMIT, MAX_DAILY_DRAFT_LIMIT } from "./reports/budget.js";
+
 /**
  * Per-project deploy settings for the functions.
  *
@@ -27,6 +29,11 @@ export interface DeployConfig {
    * Staging uses a dedicated least-privilege account (infra/staging/iam.tf).
    */
   serviceAccount: string | undefined;
+  /**
+   * Report-draft model calls each org may make per UTC day
+   * (`FIELDPROOF_AI_DAILY_DRAFT_LIMIT`, 0–10000). Unset → 200.
+   */
+  aiDailyDraftLimit: number;
 }
 
 export class DeployConfigError extends Error {
@@ -72,6 +79,14 @@ function parseServiceAccount(name: string, value: string | undefined): string | 
   return value;
 }
 
+function parseLimit(name: string, value: string | undefined, fallback: number, max: number): number {
+  if (value === undefined || value === "") return fallback;
+  if (!/^(0|[1-9][0-9]{0,5})$/.test(value) || Number(value) > max) {
+    throw new DeployConfigError(`${name} must be a whole number from 0 to ${max}`);
+  }
+  return Number(value);
+}
+
 /** Reads the deploy settings from the environment. */
 export function readDeployConfig(env: NodeJS.ProcessEnv = process.env): DeployConfig {
   return {
@@ -80,6 +95,12 @@ export function readDeployConfig(env: NodeJS.ProcessEnv = process.env): DeployCo
     serviceAccount: parseServiceAccount(
       "FIELDPROOF_FUNCTIONS_SERVICE_ACCOUNT",
       env.FIELDPROOF_FUNCTIONS_SERVICE_ACCOUNT,
+    ),
+    aiDailyDraftLimit: parseLimit(
+      "FIELDPROOF_AI_DAILY_DRAFT_LIMIT",
+      env.FIELDPROOF_AI_DAILY_DRAFT_LIMIT,
+      DEFAULT_DAILY_DRAFT_LIMIT,
+      MAX_DAILY_DRAFT_LIMIT,
     ),
   };
 }

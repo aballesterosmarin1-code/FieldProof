@@ -17,6 +17,7 @@ import {
   type ReportDraftStore,
   type StoredDraft,
 } from "../src/reports/requestReportDraft.js";
+import { budgetDay, budgetResetsAt, reserveFrom } from "../src/reports/budget.js";
 import { reviewReportDraft } from "../src/reports/reviewReportDraft.js";
 import { factsFromSource, type ReportSource } from "../src/reports/source.js";
 import { scoreInspection } from "../src/scoring/score.js";
@@ -87,6 +88,7 @@ interface Doc extends Omit<NewDraft, "status"> {
 function world(initial: ReportSource) {
   const sources = new Map<string, ReportSource>([["insp_1", initial]]);
   const docs = new Map<string, Doc>();
+  const usage = new Map<string, unknown>();
   let writes = 0;
   const stored = (doc: Doc): StoredDraft => ({
     draftId: doc.draftId,
@@ -115,16 +117,30 @@ function world(initial: ReportSource) {
         },
       });
     },
+    async reserveModelCall(orgId, day, limit) {
+      const key = `${orgId}/${day}`;
+      const reservation = reserveFrom(usage.get(key), limit);
+      if (reservation.allowed) usage.set(key, reservation.used);
+      return reservation;
+    },
   };
   const auth = (uid: string, role: string, org = "acme") => ({ uid, token: { org_id: org, role } }) as never;
   return {
     sources,
     docs,
+    usage,
     writes: () => writes,
     request: (
       data: unknown,
-      { model = new MockReportModel() as ReportModel | null, uid = "priya", role = "supervisor", org = "acme", timeoutMs = 30_000 } = {},
-    ) => requestReportDraft({ auth: auth(uid, role, org), data }, store, model, () => new Date(clock), timeoutMs),
+      {
+        model = new MockReportModel() as ReportModel | null,
+        uid = "priya",
+        role = "supervisor",
+        org = "acme",
+        timeoutMs = 30_000,
+        limit = 200,
+      } = {},
+    ) => requestReportDraft({ auth: auth(uid, role, org), data }, store, model, () => new Date(clock), timeoutMs, limit),
     review: (data: unknown, { uid = "priya", role = "supervisor", org = "acme" } = {}) =>
       reviewReportDraft({ auth: auth(uid, role, org), data }, store),
   };
@@ -381,6 +397,82 @@ describe("requestReportDraft", () => {
     // An invalid answer is not cached: asking again calls the model again.
     await w.request({ inspectionId: "insp_1" }, { model });
     expect(model.calls).toBe(2);
+  });
+
+  it("counts every model call against the org's daily budget and refuses once it is used up", async () => {
+    const w = world(source(FAILING));
+    const facts = factsFromSource("insp_1", w.sources.get("insp_1")!);
+    // Invalid answers are not cached, so each request calls the model.
+    const model = scripted({ ...mockDraft(facts), findings: [] });
+    const down: ReportModel = {
+      id: "down@1",
+      generate: async () => {
+        throw new ModelUnavailableError();
+      },
+    };
+    await w.request({ inspectionId: "insp_1" }, { model, limit: 3 });
+    await w.request({ inspectionId: "insp_1" }, { model, limit: 3 });
+    // An outage still used a call.
+    expect(await refusal(w.request({ inspectionId: "insp_1" }, { model: down, limit: 3 }))).toMatchObject({
+      reason: "model_unavailable",
+    });
+    const writes = w.writes();
+    const day = budgetDay(new Date(clock));
+    expect(await refusal(w.request({ inspectionId: "insp_1" }, { model, limit: 3 }))).toEqual({
+      code: "resource-exhausted",
+      reason: "ai_budget_exhausted",
+      limit: 3,
+      resetsAt: budgetResetsAt(day),
+    });
+    expect(model.calls).toBe(2);
+    expect(w.writes()).toBe(writes);
+    expect(w.usage.get(`acme/${day}`)).toBe(3);
+  });
+
+  it("returns stored drafts without using the budget, and 0 allows no call", async () => {
+    const w = world(source(FAILING));
+    const first = await w.request({ inspectionId: "insp_1" }, { limit: 1 });
+    expect(first.created).toBe(true);
+    // Budget used up, but the same facts find the stored draft.
+    expect(await w.request({ inspectionId: "insp_1" }, { limit: 1 })).toEqual({ ...first, created: false });
+    expect(w.usage.get(`acme/${budgetDay(new Date(clock))}`)).toBe(1);
+
+    const none = world(source(FAILING));
+    expect(await refusal(none.request({ inspectionId: "insp_1" }, { limit: 0 }))).toMatchObject({
+      reason: "ai_budget_exhausted",
+      limit: 0,
+    });
+    expect(none.usage.size).toBe(0);
+  });
+
+  it("renews the budget at the next UTC midnight", async () => {
+    const w = world(source(FAILING));
+    const saved = clock;
+    try {
+      clock = Date.UTC(2026, 11, 14, 23, 59);
+      const facts = factsFromSource("insp_1", w.sources.get("insp_1")!);
+      const model = scripted({ ...mockDraft(facts), findings: [] });
+      await w.request({ inspectionId: "insp_1" }, { model, limit: 1 });
+      expect(await refusal(w.request({ inspectionId: "insp_1" }, { model, limit: 1 }))).toMatchObject({
+        resetsAt: "2026-12-15T00:00:00.000Z",
+      });
+      clock = Date.UTC(2026, 11, 15, 0, 0);
+      expect((await w.request({ inspectionId: "insp_1" }, { model, limit: 1 })).status).toBe("invalid");
+    } finally {
+      clock = saved;
+    }
+  });
+});
+
+describe("budget counter", () => {
+  it("treats missing or malformed counts as 0 and never passes the limit", () => {
+    expect(reserveFrom(undefined, 2)).toEqual({ allowed: true, used: 1 });
+    expect(reserveFrom(1, 2)).toEqual({ allowed: true, used: 2 });
+    expect(reserveFrom(2, 2)).toEqual({ allowed: false, used: 2 });
+    expect(reserveFrom(7, 2)).toEqual({ allowed: false, used: 7 });
+    for (const bad of [-1, 1.5, "1", null, Number.NaN]) expect(reserveFrom(bad, 2)).toEqual({ allowed: true, used: 1 });
+    expect(budgetResetsAt("2026-12-31")).toBe("2027-01-01T00:00:00.000Z");
+    expect(budgetDay(new Date("2026-12-14T23:59:59.999Z"))).toBe("2026-12-14");
   });
 });
 

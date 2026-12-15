@@ -14,6 +14,8 @@ const paths = [
   "orgs/acme/inspections/insp-1/resolutions/c-1",
   "orgs/acme/templates/tpl-1/drafts/draft-1",
   "orgs/acme/audit/evt-1",
+  // AI budget counters: written by requestReportDraft only, never by clients.
+  "orgs/acme/ai_usage/2026-12-15",
   "users/tech-1",
   "anything/else",
 ];

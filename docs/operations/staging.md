@@ -131,6 +131,21 @@ test build). To enforce:
 
 Rolling back is the reverse: set UNENFORCED / `false` and apply / deploy.
 
+`functions/test/callableAudit.test.ts` checks that with the flag on every
+callable except `health` answers `401 UNAUTHENTICATED` to a request without
+an App Check token before its handler runs.
+
+## AI budget
+
+`FIELDPROOF_AI_DAILY_DRAFT_LIMIT` in `functions/.env.staging` (50) caps the
+report-draft model calls each org makes per UTC day; the default is 200 and
+0 stops all calls. Every call counts, including ones whose answer is refused
+or never arrives; a repeat request that finds a stored draft does not. When
+the cap is reached `requestReportDraft` answers `resource-exhausted` with
+`reason: "ai_budget_exhausted"`, `limit` and `resetsAt`, and supervisors
+write the report by hand. Usage per day is in
+`orgs/{org}/ai_usage/{YYYY-MM-DD}` (`reportDraftCalls`).
+
 ## Not done yet
 
 - Real apply and first deploy (no cloud account in this environment).
