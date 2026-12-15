@@ -52,8 +52,8 @@ Access is enforced by Firestore and Storage rules (deny by default, see the [rol
 | Item | Why it waits |
 |---|---|
 | Push notifications for assignments and review results | Needs FCM tokens per device and content rules; not built |
-| Android internal test build, profiling on a mid-range device | No Android SDK in the build environment yet |
-| Hosted staging and public demo | Terraform and the deploy workflow exist and are tested, but have never been applied (no cloud account) |
+| Android internal test build on Play, profiling on a mid-range device | The release workflow, signing and Play upload exist ([publishing](publishing.md)) but have never run: no Android SDK in the build environment, no Play account |
+| Hosted staging, web console and public demo | Terraform (incl. Hosting site, uptime checks and alerts) and the deploy workflow exist and are tested, but have never been applied (no cloud account) |
 | App Check enforced in staging | Enforcement works (tested), but the apps don't activate App Check yet |
 | Real report model (hosted or local) | Only the deterministic mock exists; the model boundary is a plain interface |
 | Measured report-draft evaluation on 50 inspections | Not run |

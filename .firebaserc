@@ -17,6 +17,11 @@
         "photos": [
           "fieldproof-staging-photos"
         ]
+      },
+      "hosting": {
+        "console": [
+          "fieldproof-staging"
+        ]
       }
     }
   }

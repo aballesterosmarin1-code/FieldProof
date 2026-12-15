@@ -1,0 +1,167 @@
+name: Android internal test build
+
+# Manual only: builds a signed release App Bundle of the mobile app for the
+# staging project and uploads it to the Play internal testing track (or only
+# keeps it as a workflow artifact). Play access is keyless: Workload Identity
+# Federation as the `fieldproof-play-publisher` account (infra/staging).
+# The upload key is the only secret. Runbook: docs/release/publishing.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to the Play internal testing track"
+        type: boolean
+        default: true
+      release_status:
+        description: "Play release status (draft until the app's first review is done)"
+        type: choice
+        default: draft
+        options:
+          - draft
+          - completed
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: android-internal
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  build:
+    name: Build, sign and upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing material present
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          FINGERPRINT: ${{ vars.STAGING_ANDROID_UPLOAD_SHA256 }}
+        run: |
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD FINGERPRINT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set on the staging environment"
+              exit 1
+            fi
+          done
+
+      # Public Firebase config of the staging Android app, checked before the
+      # build (terraform output android_build_defines).
+      - name: Build settings
+        env:
+          FIREBASE_API_KEY: ${{ vars.STAGING_ANDROID_API_KEY }}
+          FIREBASE_APP_ID: ${{ vars.STAGING_ANDROID_APP_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.STAGING_PROJECT_NUMBER }}
+          FIREBASE_PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ vars.STAGING_PHOTO_BUCKET }}
+        run: node scripts/build-defines.mjs --platform android --out "$RUNNER_TEMP/android-defines.json"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+
+      # Never ship what CI would reject.
+      - name: Analyze and test the mobile app
+        working-directory: apps/mobile
+        run: |
+          flutter analyze --fatal-infos --fatal-warnings .
+          flutter test
+
+      - name: Upload key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+        run: |
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+
+      # The version name comes from pubspec.yaml; the version code must grow
+      # with every upload, so it is the run number above the pubspec's.
+      - name: Build App Bundle
+        working-directory: apps/mobile
+        env:
+          FIELDPROOF_UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.jks
+          FIELDPROOF_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          FIELDPROOF_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          FIELDPROOF_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          build_number=$((1000 + GITHUB_RUN_NUMBER))
+          flutter build appbundle --release \
+            --build-number="$build_number" \
+            --obfuscate --split-debug-info=build/debug-info \
+            --dart-define-from-file="$RUNNER_TEMP/android-defines.json"
+          echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
+
+      # Signed with the upload key registered in Firebase (Play Integrity)
+      # and Play, not the debug key the local fallback uses.
+      - name: Verify signature
+        env:
+          FINGERPRINT: ${{ vars.STAGING_ANDROID_UPLOAD_SHA256 }}
+        run: |
+          aab=apps/mobile/build/app/outputs/bundle/release/app-release.aab
+          actual=$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$actual" != "$FINGERPRINT" ]; then
+            echo "::error::Bundle signed with $actual, expected the upload key $FINGERPRINT"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fieldproof-mobile-${{ env.BUILD_NUMBER }}
+          path: |
+            apps/mobile/build/app/outputs/bundle/release/app-release.aab
+            apps/mobile/build/debug-info
+          retention-days: 30
+
+      - id: auth
+        if: inputs.upload
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.STAGING_WIF_PROVIDER }}
+          service_account: ${{ vars.STAGING_PLAY_PUBLISHER_SA }}
+
+      - name: Upload to Play internal testing
+        if: inputs.upload
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.auth.outputs.credentials_file_path }}
+          packageName: ${{ vars.STAGING_ANDROID_PACKAGE }}
+          releaseFiles: apps/mobile/build/app/outputs/bundle/release/app-release.aab
+          track: internal
+          status: ${{ inputs.release_status }}
+
+      - name: Summary
+        env:
+          UPLOAD: ${{ inputs.upload }}
+          STATUS: ${{ inputs.release_status }}
+        run: |
+          {
+            echo "### Android internal test build"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Version code: ${BUILD_NUMBER}"
+            if [ "$UPLOAD" = "true" ]; then
+              echo "- Play internal testing: uploaded (${STATUS})"
+            else
+              echo "- Play: not uploaded (artifact only)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

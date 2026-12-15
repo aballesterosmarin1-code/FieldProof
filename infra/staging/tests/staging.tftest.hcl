@@ -25,7 +25,19 @@ mock_provider "google" {
   }
 }
 
-mock_provider "google-beta" {}
+mock_provider "google-beta" {
+  mock_data "google_firebase_web_app_config" {
+    defaults = {
+      api_key = "AIzaSyMockWebKey"
+    }
+  }
+  mock_data "google_firebase_android_app_config" {
+    defaults = {
+      # base64 of a google-services.json reduced to what the outputs read
+      config_file_contents = "eyJjbGllbnQiOlt7ImFwaV9rZXkiOlt7ImN1cnJlbnRfa2V5IjoiQUl6YVN5TW9ja0FuZHJvaWRLZXkifV19XX0="
+    }
+  }
+}
 
 variables {
   billing_account     = "012345-6789AB-CDEF01"
@@ -109,6 +121,60 @@ run "defaults" {
   }
 }
 
+run "console_hosting_and_monitoring" {
+  command = apply
+
+  assert {
+    condition     = google_firebase_hosting_site.console.site_id == "fieldproof-staging" && output.console_url == "https://fieldproof-staging.web.app"
+    error_message = "The console is published to the project's default site (.firebaserc target console)."
+  }
+
+  assert {
+    condition     = contains(keys(google_project_iam_member.deployer), "roles/firebasehosting.admin") && contains(local.services, "firebasehosting.googleapis.com")
+    error_message = "The deployer may release Hosting."
+  }
+
+  assert {
+    condition     = google_monitoring_uptime_check_config.console.monitored_resource[0].labels.host == "fieldproof-staging.web.app" && google_monitoring_uptime_check_config.console.http_check[0].use_ssl && google_monitoring_uptime_check_config.console.content_matchers[0].content == "<title>FieldProof Console</title>"
+    error_message = "The console uptime check fetches the console over HTTPS and looks for its title."
+  }
+
+  assert {
+    condition     = google_monitoring_uptime_check_config.health.monitored_resource[0].labels.host == "europe-west1-fieldproof-staging.cloudfunctions.net" && google_monitoring_uptime_check_config.health.http_check[0].request_method == "POST" && base64decode(google_monitoring_uptime_check_config.health.http_check[0].body) == "{\"data\":{}}"
+    error_message = "The health check calls the health callable like the deploy workflow does."
+  }
+
+  assert {
+    condition     = length(google_monitoring_alert_policy.uptime.conditions) == 2 && length(google_monitoring_alert_policy.uptime.notification_channels) == 1 && length(google_monitoring_alert_policy.function_errors.notification_channels) == 1
+    error_message = "Both uptime checks alert, and every alert reaches the ops e-mail channel."
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.function_errors.conditions[0].condition_threshold[0].threshold_value == 5 && strcontains(google_logging_metric.function_errors.filter, "severity>=ERROR")
+    error_message = "Function errors alert above 5 in 5 minutes by default."
+  }
+
+  assert {
+    condition     = google_service_account.play_publisher.account_id == "fieldproof-play-publisher" && google_service_account_iam_member.play_publisher_wif.role == "roles/iam.workloadIdentityUser" && contains(local.services, "androidpublisher.googleapis.com")
+    error_message = "CI uploads to Play as its own keyless account (Play Console grants its access)."
+  }
+
+  assert {
+    condition     = output.console_build_defines.FIELDPROOF_FIREBASE == "project" && output.console_build_defines.FIREBASE_PROJECT_ID == "fieldproof-staging" && output.console_build_defines.FIREBASE_MESSAGING_SENDER_ID == "123456789012" && output.console_build_defines.FIREBASE_STORAGE_BUCKET == "fieldproof-staging-photos"
+    error_message = "The console build defines point at the staging project and its photo bucket."
+  }
+
+  assert {
+    condition     = output.console_build_defines.FIREBASE_API_KEY == "AIzaSyMockWebKey" && output.android_build_defines.FIREBASE_API_KEY == "AIzaSyMockAndroidKey" && output.android_build_defines.FIREBASE_PROJECT_ID == "fieldproof-staging" && !contains(keys(output.android_build_defines), "FIREBASE_AUTH_DOMAIN")
+    error_message = "Each platform's defines carry its own app's API key."
+  }
+
+  assert {
+    condition     = output.github_variables.STAGING_CONSOLE_API_KEY == output.console_build_defines.FIREBASE_API_KEY && output.github_variables.STAGING_ANDROID_API_KEY == output.android_build_defines.FIREBASE_API_KEY && output.github_variables.STAGING_PROJECT_NUMBER == "123456789012" && output.github_variables.STAGING_PHOTO_BUCKET == "fieldproof-staging-photos" && output.github_variables.STAGING_ANDROID_PACKAGE == "dev.fieldproof.fieldproof_mobile"
+    error_message = "The GitHub environment variables carry the same build settings as the defines outputs."
+  }
+}
+
 run "enforced_app_check" {
   command = plan
 
@@ -183,4 +249,12 @@ run "rejects_bad_fingerprint" {
     android_sha256_fingerprints = ["01:23:45"]
   }
   expect_failures = [var.android_sha256_fingerprints]
+}
+
+run "rejects_unbounded_error_threshold" {
+  command = plan
+  variables {
+    function_error_threshold = 0
+  }
+  expect_failures = [var.function_error_threshold]
 }

@@ -26,6 +26,7 @@ locals {
     "roles/datastore.indexAdmin", # firestore.indexes.json
     "roles/serviceusage.serviceUsageConsumer",
     "roles/artifactregistry.reader",
+    "roles/firebasehosting.admin", # hosting:console releases
   ])
 }
 
@@ -118,6 +119,24 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 
 resource "google_service_account_iam_member" "deployer_wif" {
   service_account_id = google_service_account.deployer.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
+}
+
+# Uploads Android builds to the Play internal testing track
+# (.github/workflows/android-internal.yml). It has no Google Cloud roles; an
+# operator invites its e-mail in Play Console (Users and permissions) with
+# "Release to testing tracks" for the FieldProof app only.
+resource "google_service_account" "play_publisher" {
+  project      = google_project.staging.project_id
+  account_id   = "fieldproof-play-publisher"
+  display_name = "FieldProof CI Play internal track uploads"
+
+  depends_on = [google_project_service.services]
+}
+
+resource "google_service_account_iam_member" "play_publisher_wif" {
+  service_account_id = google_service_account.play_publisher.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
 }

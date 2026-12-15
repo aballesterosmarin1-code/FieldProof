@@ -34,11 +34,15 @@ const _functionsRegion = 'europe-west1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final auth = await initFirebaseForEmulators();
+  // Emulators unless the build was given a project (docs/release/publishing.md).
+  final target = FirebaseTarget.fromEnvironment();
+  final auth = await initFirebase(target);
   // Offline persistence is on by default on Android and iOS; the cache keeps
   // assignments, assets, templates and pending events across restarts.
-  final firestore = FirebaseFirestore.instance
-    ..useFirestoreEmulator(emulatorHost, _firestoreEmulatorPort);
+  final firestore = FirebaseFirestore.instance;
+  if (target.useEmulators) {
+    firestore.useFirestoreEmulator(emulatorHost, _firestoreEmulatorPort);
+  }
   // The app's own queue of event writes and the install ID; kept in the
   // support directory, which is not shown to the user or backed up as
   // documents.
@@ -49,9 +53,11 @@ Future<void> main() async {
     '${support.path}/photo_queue.sqlite',
   );
   final storage = FirebaseStorage.instance;
-  await storage.useStorageEmulator(emulatorHost, _storageEmulatorPort);
-  final functions = FirebaseFunctions.instanceFor(region: _functionsRegion)
-    ..useFunctionsEmulator(emulatorHost, _functionsEmulatorPort);
+  final functions = FirebaseFunctions.instanceFor(region: _functionsRegion);
+  if (target.useEmulators) {
+    await storage.useStorageEmulator(emulatorHost, _storageEmulatorPort);
+    functions.useFunctionsEmulator(emulatorHost, _functionsEmulatorPort);
+  }
   runApp(
     ProviderScope(
       overrides: [

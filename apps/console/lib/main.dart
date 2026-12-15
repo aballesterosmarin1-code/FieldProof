@@ -29,13 +29,17 @@ const _functionsRegion = 'europe-west1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final auth = await initFirebaseForEmulators();
-  final firestore = FirebaseFirestore.instance
-    ..useFirestoreEmulator(emulatorHost, _firestoreEmulatorPort);
-  final functions = FirebaseFunctions.instanceFor(region: _functionsRegion)
-    ..useFunctionsEmulator(emulatorHost, _functionsEmulatorPort);
+  // Emulators unless the build was given a project (docs/release/publishing.md).
+  final target = FirebaseTarget.fromEnvironment();
+  final auth = await initFirebase(target);
+  final firestore = FirebaseFirestore.instance;
+  final functions = FirebaseFunctions.instanceFor(region: _functionsRegion);
   final storage = FirebaseStorage.instance;
-  await storage.useStorageEmulator(emulatorHost, _storageEmulatorPort);
+  if (target.useEmulators) {
+    firestore.useFirestoreEmulator(emulatorHost, _firestoreEmulatorPort);
+    functions.useFunctionsEmulator(emulatorHost, _functionsEmulatorPort);
+    await storage.useStorageEmulator(emulatorHost, _storageEmulatorPort);
+  }
   runApp(
     ProviderScope(
       overrides: [

@@ -8,7 +8,8 @@ no real sites).
 | Piece | Where |
 |---|---|
 | Project, Firestore, photo bucket, Auth, apps, App Check, budget, service accounts, CI identity | `infra/staging/` (Terraform) |
-| Firestore + Storage rules, indexes, functions | `.github/workflows/staging-deploy.yml` (manual) |
+| Firestore + Storage rules, indexes, functions, web console (Hosting) | `.github/workflows/staging-deploy.yml` (manual) |
+| Android internal test build, uptime checks and alerts | [Publishing](../release/publishing.md) |
 | Per-project function settings | `functions/.env.staging` |
 | Firebase CLI alias + Storage deploy target | `.firebaserc` (`staging`, target `photos`) |
 
@@ -73,7 +74,8 @@ Only through the workflow, only from `main`:
 
 1. CI is green on the commit.
 2. Actions → **Deploy staging** → Run workflow. Choose what to deploy:
-   everything, rules + indexes only, or functions only.
+   everything, everything but the console, rules + indexes only, functions
+   only, or the console only (`hosting:console`).
 3. The job checks the environment variables against `.firebaserc`, runs
    `npm run check` in `functions/` and every rules test on the emulators,
    then deploys with `firebase deploy --project staging --only …`, calls
@@ -115,9 +117,9 @@ until it is ready (Firestore → Indexes shows the state).
 
 Firestore and Storage start in **UNENFORCED** mode and callables with
 `FIELDPROOF_ENFORCE_APP_CHECK=false`: the apps do not activate App Check
-yet (mobile and console still use emulator options; staging app options,
-including `storageBucket` = the photo bucket, are added with the Android
-test build). To enforce:
+yet (release builds reach staging with `FIELDPROOF_FIREBASE=project`, see
+[publishing](../release/publishing.md), but send no App Check token). To
+enforce:
 
 1. Ship app builds that activate App Check (Play Integrity on Android,
    reCAPTCHA Enterprise with `terraform output console_recaptcha_site_key`
@@ -149,8 +151,9 @@ write the report by hand. Usage per day is in
 ## Not done yet
 
 - Real apply and first deploy (no cloud account in this environment).
-- Android test build against staging and staging app options (D54): the
-  build machine has no Android SDK yet.
+- Android test build: the workflow exists ([publishing](../release/publishing.md))
+  but has not run (no Android SDK here, no Play account); no device
+  profiling yet (D54).
 - Offline walk-through demo on staging and defect triage (D56).
 - Sweeper for uploads the photo function never processed (photo policy).
 - Assignment push notifications (D51).

@@ -3,6 +3,7 @@ locals {
   # 2nd-gen functions (Cloud Run, Build, Artifact Registry, Eventarc, Pub/Sub),
   # App Check attestation providers, budgets and keyless CI deploys.
   services = toset([
+    "androidpublisher.googleapis.com",
     "artifactregistry.googleapis.com",
     "billingbudgets.googleapis.com",
     "cloudbilling.googleapis.com",
@@ -12,6 +13,7 @@ locals {
     "compute.googleapis.com",
     "eventarc.googleapis.com",
     "firebase.googleapis.com",
+    "firebasehosting.googleapis.com",
     "firebaseappcheck.googleapis.com",
     "firebaserules.googleapis.com",
     "firebasestorage.googleapis.com",

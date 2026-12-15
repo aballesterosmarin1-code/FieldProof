@@ -53,6 +53,9 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- Module and deferred scripts run in document order: the Firebase SDK is
+       loaded before Flutter starts (see firebase-sdk.js). -->
+  <script type="module" src="firebase-sdk.js"></script>
+  <script src="flutter_bootstrap.js" defer></script>
 </body>
 </html>
