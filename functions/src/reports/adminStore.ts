@@ -4,6 +4,7 @@ import { getStorage } from "firebase-admin/storage";
 import { ensureAdminApp } from "../adminApp.js";
 import { plain, TEMPLATE_SERVER_FIELDS } from "../fold/adminStore.js";
 import type { ApprovedDraft, ApprovedReportStore } from "./approveReport.js";
+import { reserveFrom } from "./budget.js";
 import type { ReportDraftContent } from "./draft.js";
 import type { DraftDecision, DraftStatus, ReportDraftStore, StoredDraft } from "./requestReportDraft.js";
 import type { ReportSource } from "./source.js";
@@ -129,6 +130,16 @@ export function adminReportDraftStore(): ReportDraftStore {
         if ((error as { code?: unknown }).code === 6) return false;
         throw error;
       }
+    },
+    reserveModelCall(orgId, day, limit) {
+      const ref = db.doc(`orgs/${orgId}/ai_usage/${day}`);
+      return db.runTransaction(async (t: Transaction) => {
+        const reservation = reserveFrom((await t.get(ref)).get("reportDraftCalls"), limit);
+        if (reservation.allowed) {
+          t.set(ref, { reportDraftCalls: reservation.used, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        }
+        return reservation;
+      });
     },
     review(orgId, draftId, fn) {
       const ref = drafts(orgId).doc(draftId);

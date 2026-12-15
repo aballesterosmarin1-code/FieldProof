@@ -60,12 +60,13 @@ STRIDE categories in brackets. "Test" points to the automated check that fails i
 | T13 | Password guessing or credential stuffing against sign-in. [S] | Firebase Auth rate limits sign-in attempts. Unknown email, wrong password and invalid credentials all map to the same message ("Email or password is incorrect."), so sign-in does not reveal which emails exist. **Open:** App Check on callables (week 8) and an MFA option for admins. | `fieldproof_auth` `session_gate_test.dart` (error mapping) |
 | T14 | Demo credentials or seed data reach a real project. [S, I] | Demo accounts and the seed only run against an emulator on a loopback address with project `demo-fieldproof`; the scripts refuse any other host. Demo emails use the reserved `.example` domain and all data is synthetic. | `npm run smoke:demo-users`, `npm run smoke:seed` in CI |
 | T15 | Role changes cannot be traced afterwards. [R] | **Open:** `setUserRole` returns what changed but does not yet write an audit record. An append-only role-change log is planned with the users and roles console area. | — |
+| T16 | A technician with a valid token skips the app and scripts raw Firestore REST calls: a self-chosen `receivedAt`, one forged write inside an atomic commit, NaN/±Infinity or huge numbers, other value types (maps, bytes, references), notes or signatures past their caps, field-mask PATCHes or DELETEs of events, writes to server-owned documents, or an unfiltered collection-group read of `events`. [T, I, D] | The rules judge every write on the stored result, whatever the client: `receivedAt` must equal `request.time`, a commit is refused as a whole if any write is refused, number answers must lie within ±1e9 (NaN and infinities fail both comparisons), text and signatures have length caps, events are create-only (an identical rewrite is the only allowed update), and every server-owned path is `write: if false`. | `tests/rules/direct-rest.test.ts` |
 
 ## Accepted risks and open items
 
 - Up to one hour of stale access after a demotion (T7) until refresh-token revocation is added.
 - No audit trail of role changes yet (T15).
-- No App Check, so any client with a valid token can call the callables directly; the callables still check claims (T13).
+- App Check enforcement exists for callables, Firestore and Storage but stays off in staging until the apps activate it ([staging runbook](../operations/staging.md#app-check)); until then any client with a valid token can call the callables and the REST API directly, which is why T16 is tested against raw requests.
 - Bootstrapping the first admin of a real org is a manual operator step with the Admin SDK and is not yet scripted for staging.
 - Mobile-specific threats (lost device, local cache encryption, OWASP Mobile Top 10) are reviewed when the offline cache and photo storage arrive (roadmap weeks 4 and 6).
 

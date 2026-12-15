@@ -6,6 +6,7 @@ import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import { readClaims } from "../claims/roles.js";
 import { newUlid } from "../conflicts/ulid.js";
 import { TemplateValidationError } from "../scoring/template.js";
+import { budgetDay, budgetResetsAt, DEFAULT_DAILY_DRAFT_LIMIT, type BudgetReservation } from "./budget.js";
 import { DraftShapeError, parseDraftContent, validateDraft, type DraftIssue, type ReportDraftContent } from "./draft.js";
 import { factsDigest, ReportFactsError, type ReportFacts } from "./facts.js";
 import { buildPrompt, PROMPT_VERSION, promptHash, type ModelReply, type ReportModel } from "./model.js";
@@ -87,6 +88,11 @@ export interface ReportDraftStore {
   /** Creates the document unless one with the ID exists; false when it existed. */
   create(orgId: string, draft: NewDraft): Promise<boolean>;
   review<T>(orgId: string, draftId: string, fn: (tx: ReviewTx) => Promise<T>): Promise<T>;
+  /**
+   * Atomically counts one model call against the org's budget for `day`
+   * unless `limit` calls were already counted (see budget.ts).
+   */
+  reserveModelCall(orgId: string, day: string, limit: number): Promise<BudgetReservation>;
 }
 
 export type DraftRefusal =
@@ -95,6 +101,7 @@ export type DraftRefusal =
   | "facts_unavailable"
   | "ai_disabled"
   | "model_unavailable"
+  | "ai_budget_exhausted"
   | "draft_not_found"
   | "draft_not_pending"
   | "draft_outdated"
@@ -115,7 +122,7 @@ const DOC_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 export const DRAFT_ID_PATTERN = /^rpt_[A-Za-z0-9_]{1,80}$/;
 
 export function refuse(
-  code: "not-found" | "failed-precondition" | "unavailable" | "invalid-argument",
+  code: "not-found" | "failed-precondition" | "unavailable" | "invalid-argument" | "resource-exhausted",
   reason: DraftRefusal,
   message: string,
   extra: Record<string, unknown> = {},
@@ -197,6 +204,11 @@ export function draftIdFor(digest: string, model: ReportModel): string {
  * draft ID, and a repeat returns the stored draft (`created: false`).
  * With drafting off (`ai_disabled`) or the model down (`model_unavailable`)
  * nothing is stored.
+ *
+ * Each model call is first counted against the org's daily budget
+ * (`dailyLimit`, UTC days); once it is used up the request is refused with
+ * `ai_budget_exhausted` and no call is made. A stored draft found by a
+ * repeat request costs nothing.
  */
 export async function requestReportDraft(
   request: Pick<CallableRequest<unknown>, "auth" | "data">,
@@ -204,6 +216,7 @@ export async function requestReportDraft(
   model: ReportModel | null,
   now: () => Date = () => new Date(),
   timeoutMs = MODEL_TIMEOUT_MS,
+  dailyLimit = DEFAULT_DAILY_DRAFT_LIMIT,
 ): Promise<RequestReportDraftResponse> {
   const orgId = supervisorOrg(request, "request report drafts");
   const { inspectionId } = parseRequest(request.data);
@@ -215,6 +228,18 @@ export async function requestReportDraft(
   const draftId = draftIdFor(digest, model);
   const existing = await store.draft(orgId, draftId);
   if (existing !== null) return { draftId, status: existing.status, issues: [], created: false };
+
+  const day = budgetDay(now());
+  const reservation = await store.reserveModelCall(orgId, day, dailyLimit);
+  if (!reservation.allowed) {
+    logger.warn("report draft budget exhausted", { orgId, inspectionId, day, limit: dailyLimit });
+    throw refuse(
+      "resource-exhausted",
+      "ai_budget_exhausted",
+      "Today's report drafting budget for your organization is used up; write the report by hand or try again tomorrow.",
+      { limit: dailyLimit, resetsAt: budgetResetsAt(day) },
+    );
+  }
 
   const started = now().getTime();
   let reply: ModelReply;

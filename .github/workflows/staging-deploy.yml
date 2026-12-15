@@ -1,9 +1,10 @@
 name: Deploy staging
 
-# Manual only: deploys Firestore rules and indexes, Storage rules and the
-# Cloud Functions from main to the staging project after the same checks CI
-# runs. Credentials come from Workload Identity Federation (infra/staging);
-# no key is stored in GitHub. Runbook: docs/operations/staging.md.
+# Manual only: deploys Firestore rules and indexes, Storage rules, the Cloud
+# Functions and the web console (Firebase Hosting) from main to the staging
+# project after the same checks CI runs. Credentials come from Workload
+# Identity Federation (infra/staging); no key is stored in GitHub.
+# Runbooks: docs/operations/staging.md, docs/release/publishing.md.
 
 on:
   workflow_dispatch:
@@ -11,11 +12,13 @@ on:
       only:
         description: "What to deploy (firebase deploy --only)"
         type: choice
-        default: "firestore:rules,firestore:indexes,storage,functions"
+        default: "firestore:rules,firestore:indexes,storage,functions,hosting:console"
         options:
+          - "firestore:rules,firestore:indexes,storage,functions,hosting:console"
           - "firestore:rules,firestore:indexes,storage,functions"
           - "firestore:rules,firestore:indexes,storage"
           - "functions"
+          - "hosting:console"
 
 permissions:
   contents: read
@@ -27,6 +30,7 @@ concurrency:
 
 env:
   NODE_VERSION: "22"
+  FLUTTER_VERSION: "3.50.1"
 
 jobs:
   deploy:
@@ -81,6 +85,38 @@ jobs:
       - name: Rules tests on emulators
         run: npm run test:rules
 
+      # The console is built for the staging project; the defines are its
+      # public web config (terraform output console_build_defines), checked
+      # before the build so a wrong value never reaches Hosting.
+      - name: Console build settings
+        if: contains(inputs.only, 'hosting')
+        env:
+          FIREBASE_API_KEY: ${{ vars.STAGING_CONSOLE_API_KEY }}
+          FIREBASE_APP_ID: ${{ vars.STAGING_CONSOLE_APP_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.STAGING_PROJECT_NUMBER }}
+          FIREBASE_PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ vars.STAGING_PHOTO_BUCKET }}
+          FIREBASE_AUTH_DOMAIN: ${{ vars.STAGING_PROJECT_ID }}.firebaseapp.com
+        run: node scripts/build-defines.mjs --platform web --out "$RUNNER_TEMP/console-defines.json"
+      - uses: subosito/flutter-action@v2
+        if: contains(inputs.only, 'hosting')
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Build console
+        if: contains(inputs.only, 'hosting')
+        run: |
+          flutter pub get --enforce-lockfile
+          cd apps/console
+          # CanvasKit from the site itself: the CSP allows no other script hosts
+          # than the Firebase JS SDK.
+          flutter build web --release --no-web-resources-cdn \
+            --dart-define-from-file="$RUNNER_TEMP/console-defines.json"
+          grep -q "$STAGING_PROJECT_ID" build/web/main.dart.js
+        env:
+          STAGING_PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+
       - id: auth
         uses: google-github-actions/auth@v2
         with:
@@ -103,14 +139,29 @@ jobs:
           echo "$body"
           echo "$body" | jq -e '.result.status == "ok" and .result.emulator == false' > /dev/null
 
+      - name: Console check
+        if: contains(inputs.only, 'hosting')
+        env:
+          PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
+        run: |
+          url="https://${PROJECT_ID}.web.app/"
+          curl -sS --fail-with-body --retry 5 --retry-delay 10 --retry-all-errors -D headers.txt -o index.html "$url"
+          grep -q '<title>FieldProof Console</title>' index.html
+          grep -qi '^content-security-policy:.*frame-ancestors' headers.txt
+          grep -qi '^strict-transport-security:' headers.txt
+          # Deep links are served by the SPA rewrite.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "${url}templates")" = 200
+
       - name: Summary
         env:
           ONLY: ${{ inputs.only }}
+          PROJECT_ID: ${{ vars.STAGING_PROJECT_ID }}
         run: |
           {
             echo "### Staging deploy"
             echo ""
             echo "- Commit: \`${GITHUB_SHA}\`"
             echo "- Deployed: \`${ONLY}\`"
+            case "$ONLY" in *hosting*) echo "- Console: https://${PROJECT_ID}.web.app" ;; esac
             echo "- Rollback: docs/operations/staging.md#rollback"
           } >> "$GITHUB_STEP_SUMMARY"

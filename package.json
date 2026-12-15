@@ -1,6 +1,6 @@
 {
   "name": "fieldproof-firebase",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Firebase tooling for FieldProof: Emulator Suite, security rules tests.",
   "engines": {
@@ -15,7 +15,13 @@
     "smoke:demo-users": "firebase emulators:exec --only auth --project demo-fieldproof \"node scripts/demo-users.mjs && node scripts/demo-users.mjs\"",
     "smoke:seed": "firebase emulators:exec --only firestore --project demo-fieldproof \"node scripts/seed-emulators.mjs && node scripts/seed-emulators.mjs\"",
     "test:auth": "firebase emulators:exec --only auth --project demo-fieldproof \"npm --prefix functions test -- setUserRole.emulator\"",
-    "test:conflicts": "firebase emulators:exec --only firestore --project demo-fieldproof \"npm --prefix functions test -- secondDevice.emulator\""
+    "test:conflicts": "firebase emulators:exec --only firestore --project demo-fieldproof \"npm --prefix functions test -- secondDevice.emulator\"",
+    "rehearse:restore": "node scripts/restore-rehearsal.mjs",
+    "demo:seed": "node scripts/demo.mjs",
+    "demo:reset": "node scripts/demo.mjs --reset",
+    "smoke:demo": "npm run functions:build && firebase emulators:exec --only auth,firestore,functions,storage --project demo-fieldproof \"node scripts/demo.mjs --reset && node scripts/demo.mjs && node scripts/demo.mjs --reset\"",
+    "test:scripts": "node --test \"scripts/tests/*.test.mjs\"",
+    "changelog": "node scripts/changelog.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

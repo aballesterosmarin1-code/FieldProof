@@ -139,3 +139,14 @@ variable "backup_retention_days" {
     error_message = "Daily Firestore backups can be kept for 1 to 98 days."
   }
 }
+
+variable "function_error_threshold" {
+  description = "Errors logged by the functions within 5 minutes before the error alert fires."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.function_error_threshold >= 1 && var.function_error_threshold <= 1000 && floor(var.function_error_threshold) == var.function_error_threshold
+    error_message = "function_error_threshold must be a whole number between 1 and 1000."
+  }
+}

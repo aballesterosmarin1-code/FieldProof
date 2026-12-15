@@ -8,7 +8,8 @@ no real sites).
 | Piece | Where |
 |---|---|
 | Project, Firestore, photo bucket, Auth, apps, App Check, budget, service accounts, CI identity | `infra/staging/` (Terraform) |
-| Firestore + Storage rules, indexes, functions | `.github/workflows/staging-deploy.yml` (manual) |
+| Firestore + Storage rules, indexes, functions, web console (Hosting) | `.github/workflows/staging-deploy.yml` (manual) |
+| Android internal test build, uptime checks and alerts | [Publishing](../release/publishing.md) |
 | Per-project function settings | `functions/.env.staging` |
 | Firebase CLI alias + Storage deploy target | `.firebaserc` (`staging`, target `photos`) |
 
@@ -73,7 +74,8 @@ Only through the workflow, only from `main`:
 
 1. CI is green on the commit.
 2. Actions → **Deploy staging** → Run workflow. Choose what to deploy:
-   everything, rules + indexes only, or functions only.
+   everything, everything but the console, rules + indexes only, functions
+   only, or the console only (`hosting:console`).
 3. The job checks the environment variables against `.firebaserc`, runs
    `npm run check` in `functions/` and every rules test on the emulators,
    then deploys with `firebase deploy --project staging --only …`, calls
@@ -108,16 +110,16 @@ until it is ready (Firestore → Indexes shows the state).
 | A function | Revert the commit on `main`, run the workflow with `functions`. | Functions are not versioned by Firebase; the previous source is the rollback. Events written meanwhile are folded again by the next event (the fold is rebuilt from the whole log). |
 | A function that must stop now | `gcloud functions delete <name> --region europe-west1 --project <project>` or set its max instances to 0 in Cloud Run; redeploy from `main` afterwards. | Callables then fail; apps keep working offline and their queues retry. |
 | An index | Redeploy the previous `firestore.indexes.json`. | A deploy without `--force` does not delete indexes missing from the file. |
-| Data | Point-in-time recovery (last 7 days) or a daily backup restored **into a new database**, then compared before switching. | Rehearsal planned for roadmap week 12. |
+| Data | Point-in-time recovery (last 7 days) or a daily backup restored **into a new database**, then compared before switching. | [Backup and restore](backup-and-restore.md); rehearsed on the emulators in CI, not yet on staging. |
 | Infrastructure | `terraform plan` with the previous commit of `infra/staging`; state history is in the versioned state bucket. | The project and Firestore refuse deletion by design. |
 
 ## App Check
 
 Firestore and Storage start in **UNENFORCED** mode and callables with
 `FIELDPROOF_ENFORCE_APP_CHECK=false`: the apps do not activate App Check
-yet (mobile and console still use emulator options; staging app options,
-including `storageBucket` = the photo bucket, are added with the Android
-test build). To enforce:
+yet (release builds reach staging with `FIELDPROOF_FIREBASE=project`, see
+[publishing](../release/publishing.md), but send no App Check token). To
+enforce:
 
 1. Ship app builds that activate App Check (Play Integrity on Android,
    reCAPTCHA Enterprise with `terraform output console_recaptcha_site_key`
@@ -131,11 +133,27 @@ test build). To enforce:
 
 Rolling back is the reverse: set UNENFORCED / `false` and apply / deploy.
 
+`functions/test/callableAudit.test.ts` checks that with the flag on every
+callable except `health` answers `401 UNAUTHENTICATED` to a request without
+an App Check token before its handler runs.
+
+## AI budget
+
+`FIELDPROOF_AI_DAILY_DRAFT_LIMIT` in `functions/.env.staging` (50) caps the
+report-draft model calls each org makes per UTC day; the default is 200 and
+0 stops all calls. Every call counts, including ones whose answer is refused
+or never arrives; a repeat request that finds a stored draft does not. When
+the cap is reached `requestReportDraft` answers `resource-exhausted` with
+`reason: "ai_budget_exhausted"`, `limit` and `resetsAt`, and supervisors
+write the report by hand. Usage per day is in
+`orgs/{org}/ai_usage/{YYYY-MM-DD}` (`reportDraftCalls`).
+
 ## Not done yet
 
 - Real apply and first deploy (no cloud account in this environment).
-- Android test build against staging and staging app options (D54): the
-  build machine has no Android SDK yet.
+- Android test build: the workflow exists ([publishing](../release/publishing.md))
+  but has not run (no Android SDK here, no Play account); no device
+  profiling yet (D54).
 - Offline walk-through demo on staging and defect triage (D56).
 - Sweeper for uploads the photo function never processed (photo policy).
 - Assignment push notifications (D51).

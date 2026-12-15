@@ -1,6 +1,6 @@
 {
   "name": "fieldproof-functions",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "FieldProof Cloud Functions: trusted server logic.",
   "main": "lib/index.js",

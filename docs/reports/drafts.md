@@ -84,6 +84,7 @@ Refusals carry `details.reason`:
 | `facts_unavailable` | The stored result or template cannot be read |
 | `ai_disabled` | `FIELDPROOF_AI_PROVIDER=off`; nothing stored |
 | `model_unavailable` | The model failed or took longer than 30 s; nothing stored, only the error class is logged |
+| `ai_budget_exhausted` | The org used up today's model calls (`FIELDPROOF_AI_DAILY_DRAFT_LIMIT`, UTC days, default 200); `resource-exhausted` with `limit` and `resetsAt`, nothing stored, no model call |
 | `draft_not_found` | No such draft in the caller's org |
 | `draft_not_pending` | The draft was already decided, or is `invalid` |
 | `draft_outdated` | The facts changed since the draft was made |

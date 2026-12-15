@@ -87,11 +87,17 @@ An upload must be a JPEG of 1 byte to 8 MiB with exactly the custom metadata `qu
 
 Callables check the caller's verified token themselves; rules do not apply to them.
 
+This table is executable too: `functions/test/callableAudit.test.ts` replays every cell against the handler. A plain ❌ must be refused by the role gate (`unauthenticated` when signed out, otherwise `permission-denied`) before anything is read; ✅ and an annotated ❌ (refused later, e.g. `not-found` for another org's data) must get past it. The test also fails when a deployed callable has no row here.
+
+**App Check.** With `FIELDPROOF_ENFORCE_APP_CHECK=true` every callable except `health` refuses a request without a valid App Check token before the handler runs (checked by the same test). Enforcement is per project in `functions/.env.<alias>`; see [staging](../operations/staging.md).
+
+**AI budget.** `requestReportDraft` counts each model call against a per-org daily budget (`FIELDPROOF_AI_DAILY_DRAFT_LIMIT`, UTC days, default 200) before calling the model; when it is used up the request is refused with `resource-exhausted` / `ai_budget_exhausted` and nothing is stored. Counters live in `orgs/{org}/ai_usage/{YYYY-MM-DD}`, which no client can read or write.
+
 | Callable | technician | supervisor | client_viewer | admin | other-org admin | no claims | signed out |
 |---|---|---|---|---|---|---|---|
 | `health` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `setUserRole` for a user in own org or without an org | ❌ | ❌ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |
-| `setUserRole` on oneself | ❌ | ❌ | ❌ | ❌ (`failed-precondition`) | ❌ | ❌ | ❌ |
+| `setUserRole` on oneself | ❌ | ❌ | ❌ | ❌ (`failed-precondition`) | ❌ (`failed-precondition`) | ❌ | ❌ |
 | `publishTemplateVersion` (always into the caller's org) | ❌ | ❌ | ❌ | ✅ | ✅ (own org only) | ❌ | ❌ |
 | `assignInspection` (always into the caller's org, technicians of that org only) | ❌ | ✅ | ❌ | ✅ | ✅ (own org only) | ❌ | ❌ |
 | `resolveConflict` (inspections of the caller's org only) | ❌ | ✅ | ❌ | ✅ | ❌ (`not-found`) | ❌ | ❌ |

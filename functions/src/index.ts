@@ -108,10 +108,18 @@ const reportModel = reportModelFor(readAiProvider());
 /**
  * Supervisors and admins: asks the model for a report draft of a submitted
  * inspection; the draft is stored only when it agrees with the rule
- * results. Idempotent per facts, model and prompt version.
+ * results. Idempotent per facts, model and prompt version; each model call
+ * counts against the org's daily budget (`FIELDPROOF_AI_DAILY_DRAFT_LIMIT`).
  */
 export const requestReportDraft = onCall({ ...callableOptions, timeoutSeconds: 60 }, (request) =>
-  requestReportDraftHandler(request, (reportDraftStore ??= adminReportDraftStore()), reportModel),
+  requestReportDraftHandler(
+    request,
+    (reportDraftStore ??= adminReportDraftStore()),
+    reportModel,
+    undefined,
+    undefined,
+    config.aiDailyDraftLimit,
+  ),
 );
 
 /** Supervisors and admins: approves (as drafted or edited) or rejects a report draft, once. */

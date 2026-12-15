@@ -291,6 +291,7 @@ describe("injection through technician text", () => {
       review: async () => {
         throw new Error("not used");
       },
+      reserveModelCall: async () => ({ allowed: true, used: 1 }),
     };
     const model: ReportModel = {
       id: "obeying@1",

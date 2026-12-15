@@ -130,6 +130,17 @@ curl -s -X POST -H 'content-type: application/json' \
   http://127.0.0.1:5001/demo-fieldproof/europe-west1/setUserRole
 ```
 
+## Demo reset
+
+`npm run demo:reset` prepares the emulators for the [demo workflow](../README.md#demo-workflow) in one step (emulators running: `npm run emulators`):
+
+1. deletes every account in the Auth emulator, every document in the Firestore emulator and every object in the Storage emulator;
+2. runs the demo accounts script and the synthetic seed above;
+3. signs in as Ana (admin) and publishes the "Quarterly fire extinguisher check" template (`fixtures/scoring-golden/templates/extinguisher-quarterly-v1.json`) through `publishTemplateVersion`;
+4. signs in as Priya (supervisor) and assigns an inspection of the first fire extinguisher in Harbor Building C to Luis and Mara through `assignInspection`, due at midnight UTC seven days later.
+
+`npm run demo:seed` runs steps 2–4 without clearing anything: a template that is already published and the demo inspection (found by its idempotency key) are left as they are, so it is safe to repeat. Both refuse emulator hosts that are not loopback addresses and project IDs that don't start with `demo-`. CI runs reset, seed and reset again (`npm run smoke:demo`). The [v1 scope](release/v1-scope.md) lists what the demo covers and what is left for v1.1.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:
@@ -139,7 +150,8 @@ curl -s -X POST -H 'content-type: application/json' \
 | Flutter analyze and tests | `flutter pub get --enforce-lockfile`, `dart run melos run check`, web console build |
 | Cloud Functions | `npm ci`, `npm run check` (typecheck, Vitest, build) |
 | Scoring parity | Dart and TypeScript engines on `fixtures/scoring-golden/` |
-| Security rules | `npm ci`, `npm run test:rules` on the Firestore and Storage emulators (including the [role matrix](security/role-matrix.md) check), demo accounts script run twice on the Auth emulator, synthetic seed run twice on the Firestore emulator (`npm run smoke:seed`), `npm run test:auth` (`setUserRole` writing real claims on the Auth emulator), `npm run test:conflicts` ([conflict sequences](sync/conflicts.md) with scripted devices on the Firestore emulator) |
+| Security rules | `npm ci`, `npm run test:rules` on the Firestore and Storage emulators (including the [role matrix](security/role-matrix.md) check), demo accounts script run twice on the Auth emulator, synthetic seed run twice on the Firestore emulator (`npm run smoke:seed`), `npm run test:auth` (`setUserRole` writing real claims on the Auth emulator), `npm run test:conflicts` ([conflict sequences](sync/conflicts.md) with scripted devices on the Firestore emulator), `npm run rehearse:restore`, `npm run smoke:demo` (demo reset/seed through the real callables) |
+| Release tools | `npm run test:scripts` (changelog generator and demo script unit tests) |
 | Staging infrastructure | `terraform fmt -check`, `validate` and `test` in `infra/staging` (mocked providers) |
 
 CI needs no secrets and no Firebase project. Deploying to the staging

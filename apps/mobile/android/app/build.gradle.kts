@@ -1,3 +1,8 @@
+// Release signing for Play builds comes from environment variables that only
+// the Android release workflow sets (docs/release/publishing.md); local
+// release builds fall back to the debug key and are never uploaded.
+val uploadKeystore: String? = System.getenv("FIELDPROOF_UPLOAD_KEYSTORE")?.takeIf { it.isNotBlank() }
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -15,7 +20,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Registered with Firebase and Play Integrity (infra/staging, android_package_name).
         applicationId = "dev.fieldproof.fieldproof_mobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -29,11 +34,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (uploadKeystore != null) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("FIELDPROOF_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("FIELDPROOF_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("FIELDPROOF_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig =
+                if (uploadKeystore != null) {
+                    signingConfigs.getByName("upload")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
         }
     }
 }
